@@ -1,0 +1,6 @@
+{
+  "name": "Gardner 5x5",
+  "description": "Ajedrez 5x5 (variante de Gardner) con reglas completas, modo Motor vs Motor, control de tiempo personalizable, audio rítmico opcional y guía de motores OEX.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
