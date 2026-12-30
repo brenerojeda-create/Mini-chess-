@@ -3,7 +3,14 @@ name: Build Android APK (Fairy-Stockfish arm64-v8a)
 on:
   push:
     branches: [main, master]
+    paths-ignore:
+      - 'public/assets/aistudio/**'
+      - '**.md'
   workflow_dispatch:
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-apk:
