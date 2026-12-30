@@ -1,0 +1,12 @@
+{
+  "appId": "com.gardner5x5.chess",
+  "appName": "Gardner 5x5",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#13110f"
+  }
+}
