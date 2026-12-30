@@ -234,7 +234,7 @@ export async function searchWithFairyStockfish(
 }
 
 // ============================================================
-// Native JumboEngine 18x18 bridge (arm64-v8a libjumboengine.so)
+// Native JumboEngine 16x16 bridge (arm64-v8a libjumboengine.so)
 // ============================================================
 
 interface NativeJumboPlugin {

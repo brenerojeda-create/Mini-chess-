@@ -22,7 +22,7 @@ export const B_KING = -6;
 export const CASTLE_W = 1; // White e1->c1, a1->d1
 export const CASTLE_B = 2; // Black e5->c5, a5->d5
 
-export type BoardVariant = 'mini5' | 'jumbo18';
+export type BoardVariant = 'mini5' | 'jumbo16';
 
 export const BOARD_SIZE = 5;
 export const SQUARES = 25;
@@ -30,15 +30,15 @@ export const SQUARES = 25;
 export const FILES = ['a', 'b', 'c', 'd', 'e'] as const;
 export const RANKS = ['5', '4', '3', '2', '1'] as const;
 
-export const JUMBO_SIZE = 18;
-export const JUMBO_SQUARES = 324;
+export const JUMBO_SIZE = 16;
+export const JUMBO_SQUARES = 256;
 export const JUMBO_FILES = [
-  'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i',
-  'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r',
+  'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h',
+  'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p',
 ] as const;
 export const JUMBO_RANKS = [
-  '18', '17', '16', '15', '14', '13', '12', '11', '10',
-  '9', '8', '7', '6', '5', '4', '3', '2', '1',
+  '16', '15', '14', '13', '12', '11', '10', '9',
+  '8', '7', '6', '5', '4', '3', '2', '1',
 ] as const;
 
 export interface RuleOptions {
@@ -361,7 +361,7 @@ export const TIME_PRESETS: TimeControlConfig[] = [
   { enabled: true, label: 'Clásica 10+5', baseSeconds: 600, incrementSeconds: 5 },
 ];
 
-export type RhythmStyle = 'off' | 'wood' | 'bossa' | 'clock';
+export type RhythmStyle = 'off' | 'ambient' | 'wood' | 'bossa' | 'clock';
 
 export interface AudioSettings {
   sfxEnabled: boolean;

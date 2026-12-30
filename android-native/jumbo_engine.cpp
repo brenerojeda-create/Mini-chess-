@@ -1,14 +1,14 @@
-// JumboEngine 1.0 — Native C++17 UCI engine for Jumbo 18x18 Dual-Royal-King Chess
+// JumboEngine 1.1 — Native C++17 UCI engine for Jumbo 16x16 Dual-Royal-King Chess
 // Architecture: Incremental make/unmake, 64-bit lockless Zobrist TT (16..512 MB),
 // Lazy SMP (1..4 threads), PVS, Aspiration Windows, Null-Move Pruning, LMR,
 // Check Extensions, Killer & History heuristics, Quiescence, Dual-King Safety Eval.
 //
-// Starting setup (columns a and r empty, 4R 4N 4B 2Q 2K + 16P per side):
-//   1rnbqkbnrrnbkqbnr1/1pppppppppppppppp1/18/.../18/1PPPPPPPPPPPPPPPP1/1RNBQKBNRRNBKQBNR1 w KQkq - 0 1
+// Starting setup (edge-to-edge files a..p, 4R 4N 4B 2Q 2K + 16P per side):
+//   rnbqkbnrrnbkqbnr/pppppppppppppppp/16/.../16/PPPPPPPPPPPPPPPP/RNBQKBNRRNBKQBNR w KQkq - 0 1
 // Both kings are royal: neither may be captured or left in check.
 // Castling:
-//   Left wing:  King f (5) <-> Rook b (1) -> King d (3), Rook e (4)
-//   Right wing: King m (12) <-> Rook q (16) -> King o (14), Rook n (13)
+//   Left wing:  King e (4) <-> Rook a (0) -> King c (2), Rook d (3)
+//   Right wing: King l (11) <-> Rook p (15) -> King n (13), Rook m (12)
 
 #include <algorithm>
 #include <array>
@@ -26,10 +26,10 @@
 
 namespace {
 
-constexpr int BOARD_DIM = 18;
-constexpr int NUM_SQ = 324;
+constexpr int BOARD_DIM = 16;
+constexpr int NUM_SQ = 256;
 constexpr int MAX_PLY = 64;
-constexpr int MAX_MOVES = 700;
+constexpr int MAX_MOVES = 640;
 
 constexpr int EMPTY = 0;
 constexpr int W_PAWN = 1, W_KNIGHT = 2, W_BISHOP = 3, W_ROOK = 4, W_QUEEN = 5, W_KING = 6;
@@ -61,7 +61,7 @@ constexpr int KING_DC[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
 
 constexpr char PIECE_CHARS[7] = {' ', 'p', 'n', 'b', 'r', 'q', 'k'};
 constexpr const char* START_FEN =
-    "1rnbqkbnrrnbkqbnr1/1pppppppppppppppp1/18/18/18/18/18/18/18/18/18/18/18/18/18/18/1PPPPPPPPPPPPPPPP1/1RNBQKBNRRNBKQBNR1 w KQkq - 0 1";
+    "rnbqkbnrrnbkqbnr/pppppppppppppppp/16/16/16/16/16/16/16/16/16/16/16/16/PPPPPPPPPPPPPPPP/RNBQKBNRRNBKQBNR w KQkq - 0 1";
 
 // Compact 32-bit encoded move
 // bits 0..8   : from (0..323)
@@ -97,6 +97,7 @@ struct Undo {
     uint8_t castling;
     int16_t epSquare;
     int16_t halfMove;
+    int16_t fullMove;
     int16_t kings[2][2];
     uint64_t hash;
     int8_t movedPiece;
@@ -131,18 +132,18 @@ void initTables() {
     for (int r = 0; r < BOARD_DIM; ++r) {
         for (int c = 0; c < BOARD_DIM; ++c) {
             int sq = r * BOARD_DIM + c;
-            int wAdv = 17 - r;
+            int wAdv = 15 - r;
             int bAdv = r;
-            double dc = std::abs(c - 8.5);
-            double drW = std::abs(r - 8.5);
-            int center = int(std::max(0.0, 15.0 - (dc + drW)));
-            int edgePen = (c == 0 || c == 17) ? -14 : 0;
+            double dc = std::abs(c - 7.5);
+            double drW = std::abs(r - 7.5);
+            int center = int(std::max(0.0, 14.0 - (dc + drW)));
+            int edgePen = (c == 0 || c == 15) ? -12 : 0;
 
             // Pawns: advance + center + passed potential
-            pstMg[0][1][sq] = wAdv * 7 + center * 2 + (wAdv >= 12 ? (wAdv - 11) * 18 : 0);
-            pstEg[0][1][sq] = wAdv * 12 + (wAdv >= 10 ? (wAdv - 9) * 28 : 0);
-            pstMg[1][1][sq] = bAdv * 7 + center * 2 + (bAdv >= 12 ? (bAdv - 11) * 18 : 0);
-            pstEg[1][1][sq] = bAdv * 12 + (bAdv >= 10 ? (bAdv - 9) * 28 : 0);
+            pstMg[0][1][sq] = wAdv * 7 + center * 2 + (wAdv >= 10 ? (wAdv - 9) * 18 : 0);
+            pstEg[0][1][sq] = wAdv * 12 + (wAdv >= 9 ? (wAdv - 8) * 28 : 0);
+            pstMg[1][1][sq] = bAdv * 7 + center * 2 + (bAdv >= 10 ? (bAdv - 9) * 18 : 0);
+            pstEg[1][1][sq] = bAdv * 12 + (bAdv >= 9 ? (bAdv - 8) * 28 : 0);
 
             // Knights: strong central outposts, avoid edges
             int kn = center * 4 + edgePen;
@@ -150,18 +151,18 @@ void initTables() {
             pstMg[1][2][sq] = kn; pstEg[1][2][sq] = center * 3 + edgePen;
 
             // Bishops: long diagonals near center
-            int diag = int(std::max(0.0, 12.0 - std::abs(dc - drW) * 2.0));
+            int diag = int(std::max(0.0, 11.0 - std::abs(dc - drW) * 2.0));
             pstMg[0][3][sq] = center * 3 + diag * 2;
             pstEg[0][3][sq] = center * 3 + diag * 2;
             pstMg[1][3][sq] = pstMg[0][3][sq];
             pstEg[1][3][sq] = pstEg[0][3][sq];
 
-            // Rooks: advance toward 17th rank + central files
-            int rCent = int(std::max(0.0, 8.0 - dc));
-            pstMg[0][4][sq] = wAdv * 2 + rCent * 2 + (wAdv == 16 ? 26 : 0);
-            pstEg[0][4][sq] = wAdv * 3 + rCent * 2 + (wAdv == 16 ? 30 : 0);
-            pstMg[1][4][sq] = bAdv * 2 + rCent * 2 + (bAdv == 16 ? 26 : 0);
-            pstEg[1][4][sq] = bAdv * 3 + rCent * 2 + (bAdv == 16 ? 30 : 0);
+            // Rooks: advance toward 15th rank + central files
+            int rCent = int(std::max(0.0, 7.5 - dc));
+            pstMg[0][4][sq] = wAdv * 2 + rCent * 2 + (wAdv == 14 ? 26 : 0);
+            pstEg[0][4][sq] = wAdv * 3 + rCent * 2 + (wAdv == 14 ? 30 : 0);
+            pstMg[1][4][sq] = bAdv * 2 + rCent * 2 + (bAdv == 14 ? 26 : 0);
+            pstEg[1][4][sq] = bAdv * 3 + rCent * 2 + (bAdv == 14 ? 30 : 0);
 
             // Queens: active centralization, slightly conservative early
             pstMg[0][5][sq] = center * 2;
@@ -170,7 +171,7 @@ void initTables() {
             pstEg[1][5][sq] = center * 3;
 
             // Kings: MG tucked on back ranks in wings; EG centralized
-            int wWing = (c >= 2 && c <= 6) || (c >= 11 && c <= 15) ? 18 : 0;
+            int wWing = (c >= 1 && c <= 5) || (c >= 10 && c <= 14) ? 18 : 0;
             pstMg[0][6][sq] = -wAdv * 12 + wWing;
             pstEg[0][6][sq] = center * 4;
             pstMg[1][6][sq] = -bAdv * 12 + wWing;
@@ -279,6 +280,7 @@ struct Position {
     uint8_t castling = 0;
     int epSquare = -1;
     int halfMove = 0;
+    int fullMove = 1;
     int kings[2][2];
     uint64_t hash = 0;
     std::vector<uint64_t> repStack;
@@ -306,7 +308,10 @@ struct Position {
         repStack.clear();
         std::istringstream iss(fen);
         std::string placement, stm, cast, ep;
-        iss >> placement >> stm >> cast >> ep >> halfMove;
+        halfMove = 0;
+        fullMove = 1;
+        iss >> placement >> stm >> cast >> ep >> halfMove >> fullMove;
+        if (fullMove < 1) fullMove = 1;
 
         int r = 0, c = 0;
         for (size_t i = 0; i < placement.size() && r < BOARD_DIM; ++i) {
@@ -427,6 +432,7 @@ struct Position {
         u.castling = castling;
         u.epSquare = int16_t(epSquare);
         u.halfMove = int16_t(halfMove);
+        u.fullMove = int16_t(fullMove);
         u.hash = hash;
         u.movedPiece = p;
         std::memcpy(u.kings, kings, sizeof(kings));
@@ -461,8 +467,8 @@ struct Position {
         if (m.isCastle()) {
             int r = from / BOARD_DIM;
             int toC = to % BOARD_DIM;
-            int rFrom = (toC == 3) ? (r * BOARD_DIM + 1) : (r * BOARD_DIM + 16);
-            int rTo = (toC == 3) ? (r * BOARD_DIM + 4) : (r * BOARD_DIM + 13);
+            int rFrom = (toC == 2) ? (r * BOARD_DIM + 0) : (r * BOARD_DIM + 15);
+            int rTo = (toC == 2) ? (r * BOARD_DIM + 3) : (r * BOARD_DIM + 12);
             int8_t rook = board[rFrom];
             hash ^= zPiece[pieceIndex(rook)][rFrom];
             hash ^= zPiece[pieceIndex(rook)][rTo];
@@ -471,10 +477,10 @@ struct Position {
         }
 
         // Update castling rights
-        if (from == 17 * BOARD_DIM + 5 || from == 17 * BOARD_DIM + 1 || to == 17 * BOARD_DIM + 1) castling &= ~CASTLE_WL;
-        if (from == 17 * BOARD_DIM + 12 || from == 17 * BOARD_DIM + 16 || to == 17 * BOARD_DIM + 16) castling &= ~CASTLE_WR;
-        if (from == 0 * BOARD_DIM + 5 || from == 0 * BOARD_DIM + 1 || to == 0 * BOARD_DIM + 1) castling &= ~CASTLE_BL;
-        if (from == 0 * BOARD_DIM + 12 || from == 0 * BOARD_DIM + 16 || to == 0 * BOARD_DIM + 16) castling &= ~CASTLE_BR;
+        if (from == 15 * BOARD_DIM + 4 || from == 15 * BOARD_DIM + 0 || to == 15 * BOARD_DIM + 0) castling &= ~CASTLE_WL;
+        if (from == 15 * BOARD_DIM + 11 || from == 15 * BOARD_DIM + 15 || to == 15 * BOARD_DIM + 15) castling &= ~CASTLE_WR;
+        if (from == 0 * BOARD_DIM + 4 || from == 0 * BOARD_DIM + 0 || to == 0 * BOARD_DIM + 0) castling &= ~CASTLE_BL;
+        if (from == 0 * BOARD_DIM + 11 || from == 0 * BOARD_DIM + 15 || to == 0 * BOARD_DIM + 15) castling &= ~CASTLE_BR;
 
         epSquare = -1;
         if (m.isDouble()) {
@@ -487,6 +493,7 @@ struct Position {
         }
 
         halfMove = (std::abs(p) == 1 || u.captured != EMPTY) ? 0 : halfMove + 1;
+        if (side == 1) fullMove++;
         hash ^= zCastle[castling & 15];
         hash ^= zEp[epSquare >= 0 ? (epSquare % BOARD_DIM) : BOARD_DIM];
         turn = opp;
@@ -519,8 +526,8 @@ struct Position {
         if (m.isCastle()) {
             int r = from / BOARD_DIM;
             int toC = to % BOARD_DIM;
-            int rFrom = (toC == 3) ? (r * BOARD_DIM + 1) : (r * BOARD_DIM + 16);
-            int rTo = (toC == 3) ? (r * BOARD_DIM + 4) : (r * BOARD_DIM + 13);
+            int rFrom = (toC == 2) ? (r * BOARD_DIM + 0) : (r * BOARD_DIM + 15);
+            int rTo = (toC == 2) ? (r * BOARD_DIM + 3) : (r * BOARD_DIM + 12);
             board[rFrom] = board[rTo];
             board[rTo] = EMPTY;
         }
@@ -528,6 +535,7 @@ struct Position {
         castling = u.castling;
         epSquare = u.epSquare;
         halfMove = u.halfMove;
+        fullMove = u.fullMove;
         hash = u.hash;
         std::memcpy(kings, u.kings, sizeof(kings));
     }
@@ -546,8 +554,8 @@ struct Position {
         int opp = side ^ 1;
         int sign = side == 0 ? 1 : -1;
         int pDir = side == 0 ? -1 : 1;
-        int pStart = side == 0 ? 16 : 1;
-        int pPromo = side == 0 ? 0 : 17;
+        int pStart = side == 0 ? 14 : 1;
+        int pPromo = side == 0 ? 0 : 15;
 
         for (int sq = 0; sq < NUM_SQ; ++sq) {
             int8_t p = board[sq];
@@ -640,30 +648,30 @@ struct Position {
                     list[n++] = Move(sq, dst);
                 }
                 if (!capturesOnly) {
-                    int backR = side == 0 ? 17 : 0;
+                    int backR = side == 0 ? 15 : 0;
                     uint8_t leftBit = side == 0 ? CASTLE_WL : CASTLE_BL;
                     uint8_t rightBit = side == 0 ? CASTLE_WR : CASTLE_BR;
                     int8_t myR = int8_t(sign * 4);
 
-                    if ((castling & leftBit) && r == backR && c == 5 &&
-                        board[backR * BOARD_DIM + 1] == myR &&
+                    if ((castling & leftBit) && r == backR && c == 4 &&
+                        board[backR * BOARD_DIM + 0] == myR &&
+                        board[backR * BOARD_DIM + 1] == EMPTY &&
                         board[backR * BOARD_DIM + 2] == EMPTY &&
                         board[backR * BOARD_DIM + 3] == EMPTY &&
-                        board[backR * BOARD_DIM + 4] == EMPTY &&
-                        !isSquareAttacked(backR * BOARD_DIM + 5, opp) &&
                         !isSquareAttacked(backR * BOARD_DIM + 4, opp) &&
-                        !isSquareAttacked(backR * BOARD_DIM + 3, opp)) {
-                        list[n++] = Move(sq, backR * BOARD_DIM + 3, 0, true);
+                        !isSquareAttacked(backR * BOARD_DIM + 3, opp) &&
+                        !isSquareAttacked(backR * BOARD_DIM + 2, opp)) {
+                        list[n++] = Move(sq, backR * BOARD_DIM + 2, 0, true);
                     }
-                    if ((castling & rightBit) && r == backR && c == 12 &&
-                        board[backR * BOARD_DIM + 16] == myR &&
+                    if ((castling & rightBit) && r == backR && c == 11 &&
+                        board[backR * BOARD_DIM + 15] == myR &&
+                        board[backR * BOARD_DIM + 12] == EMPTY &&
                         board[backR * BOARD_DIM + 13] == EMPTY &&
                         board[backR * BOARD_DIM + 14] == EMPTY &&
-                        board[backR * BOARD_DIM + 15] == EMPTY &&
+                        !isSquareAttacked(backR * BOARD_DIM + 11, opp) &&
                         !isSquareAttacked(backR * BOARD_DIM + 12, opp) &&
-                        !isSquareAttacked(backR * BOARD_DIM + 13, opp) &&
-                        !isSquareAttacked(backR * BOARD_DIM + 14, opp)) {
-                        list[n++] = Move(sq, backR * BOARD_DIM + 14, 0, true);
+                        !isSquareAttacked(backR * BOARD_DIM + 13, opp)) {
+                        list[n++] = Move(sq, backR * BOARD_DIM + 13, 0, true);
                     }
                 }
             }
@@ -826,7 +834,7 @@ struct SearchWorker {
         if (stopFlag->load(std::memory_order_relaxed)) return 0;
 
         if (ply >= MAX_PLY - 1) return pos.evaluate();
-        if (ply > 0 && (pos.halfMove >= 100 || pos.isRepetition())) return 0;
+        if (ply > 0 && (pos.halfMove >= 100 || (pos.fullMove >= 50 && pos.isRepetition()))) return 0;
 
         bool inChk = pos.inCheck(pos.turn);
         if (inChk) depth++;
@@ -1135,7 +1143,7 @@ int main() {
         iss >> cmd;
 
         if (cmd == "uci") {
-            std::cout << "id name JumboEngine 1.0 (18x18 Dual-King)\n";
+            std::cout << "id name JumboEngine 1.1 (16x16 Dual-King)\n";
             std::cout << "id author Gardner Studio\n";
             std::cout << "option name Hash type spin default 256 min 16 max 512\n";
             std::cout << "option name Threads type spin default 2 min 1 max 4\n";

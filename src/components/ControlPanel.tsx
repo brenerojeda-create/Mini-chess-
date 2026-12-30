@@ -90,6 +90,7 @@ const THREAD_PRESETS = [1, 2, 3, 4];
 
 const RHYTHM_OPTIONS: Array<{ id: RhythmStyle; title: string; desc: string }> = [
   { id: 'off', title: 'Apagado', desc: 'Solo efectos de piezas' },
+  { id: 'ambient', title: 'Pulso zen', desc: 'Ritmo suave y cálido que no cansa' },
   { id: 'wood', title: 'Pulso de madera', desc: 'Ritmo sutil tipo club clásico' },
   { id: 'bossa', title: 'Bossa sutil', desc: 'Marimba cálida y escobilla' },
   { id: 'clock', title: 'Latido reloj', desc: 'Cadencia mecánica de torneo' },
@@ -247,7 +248,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                 {(
                   [
                     { id: 'mini5', label: 'Mini 5×5 (Gardner)' },
-                    { id: 'jumbo18', label: 'Jumbo 18×18 (2 reyes)' },
+                    { id: 'jumbo16', label: 'Jumbo 16×16 (2 reyes)' },
                   ] as Array<{ id: BoardVariant; label: string }>
                 ).map((item) => (
                   <button
@@ -264,10 +265,10 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                   </button>
                 ))}
               </div>
-              {variant === 'jumbo18' && (
+              {variant === 'jumbo16' && (
                 <p className="text-[11px] text-[#a9987f] leading-snug">
-                  4T, 4A, 4C, 2D, 2R y 16P por bando. Fairy-Stockfish llega hasta 12×10, así que
-                  Jumbo usa el motor integrado 18×18.
+                  4T, 4A, 4C, 2D, 2R y 16P por bando en 256 casillas sin bordes vacíos. Jumbo usa
+                  el motor nativo 16×16.
                 </p>
               )}
             </div>
@@ -342,8 +343,8 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                         : 'text-[#8d806c]'
                     }
                   >
-                    {variant === 'jumbo18'
-                      ? `Motor 18×18 · doble rey`
+                    {variant === 'jumbo16'
+                      ? `JumboEngine 16×16 · doble rey`
                       : fairyAvailable
                         ? `Fairy-Stockfish · ${fairyUci.hashMb} MB · ${fairyUci.threads}T`
                         : `${fairyUci.hashMb} MB · ${fairyUci.threads}T · sin ponder`}
@@ -405,7 +406,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                       </select>
                     ) : (
                       <p className="text-[11px] text-[#8d806c] bg-[#13110f] border border-[#26211c] rounded-lg px-3 py-1.5">
-                        Motor integrado 18×18 (Fairy-Stockfish soporta hasta 12×10)
+                        Motor nativo 16×16 (Fairy-Stockfish soporta hasta 12×10)
                       </p>
                     )}
                     <select
@@ -451,7 +452,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                       </select>
                     ) : (
                       <p className="text-[11px] text-[#8d806c] bg-[#13110f] border border-[#26211c] rounded-lg px-3 py-1.5">
-                        Motor integrado 18×18 (Fairy-Stockfish soporta hasta 12×10)
+                        Motor nativo 16×16 (Fairy-Stockfish soporta hasta 12×10)
                       </p>
                     )}
                     <select
@@ -598,8 +599,8 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
               <p className="text-xs font-semibold text-[#b8ab96]">Reglas clásicas adaptadas</p>
               <label className="flex items-center justify-between gap-3 py-1 cursor-pointer">
                 <span className="text-xs text-[#dfd5c5]">
-                  {variant === 'jumbo18'
-                    ? 'Enroque doble (f↔b y m↔q)'
+                  {variant === 'jumbo16'
+                    ? 'Enroque doble (e↔a y l↔p)'
                     : 'Enroque 5×5 (e1→c1 / a1→d1)'}
                 </span>
                 <input
@@ -850,7 +851,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                             {g.whiteName} vs {g.blackName}
                           </p>
                           <p className="text-[11px] text-[#9b8e7b] font-mono tabular-nums">
-                            {g.variant === 'jumbo18' ? '18×18' : '5×5'} · {g.moves.length} jug. ·{' '}
+                            {g.variant === 'jumbo16' ? '16×16' : '5×5'} · {g.moves.length} jug. ·{' '}
                             {new Date(g.createdAt).toLocaleDateString()}
                           </p>
                         </div>

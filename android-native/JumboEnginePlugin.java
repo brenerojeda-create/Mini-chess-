@@ -108,7 +108,7 @@ public class JumboEnginePlugin extends Plugin {
         File f = getEngineBinary();
         JSObject ret = new JSObject();
         ret.put("available", f.exists());
-        ret.put("engineName", "JumboEngine 1.0 (18x18 Dual-King)");
+        ret.put("engineName", "JumboEngine 1.1 (16x16 Dual-King)");
         call.resolve(ret);
     }
 

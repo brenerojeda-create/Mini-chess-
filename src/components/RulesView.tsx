@@ -167,7 +167,7 @@ export const RulesView: React.FC<RulesViewProps> = ({
         </div>
       </div>
 
-      {/* Jumbo 18x18 section */}
+      {/* Jumbo 16x16 section */}
       <div className="border-t border-[#2c2620] pt-10 space-y-6">
         <div className="space-y-2 max-w-2xl">
           <p className="text-xs font-mono text-[#c89b54]">Variante expandida de doble ejército</p>
@@ -175,11 +175,11 @@ export const RulesView: React.FC<RulesViewProps> = ({
             className="text-2xl sm:text-3xl font-semibold text-[#f2ece2] tracking-tight"
             style={{ fontFamily: 'var(--font-display)', textWrap: 'balance' }}
           >
-            Reglas de Jumbo 18×18
+            Reglas de Jumbo 16×16
           </h2>
           <p className="text-[15px] text-[#b8ab96] leading-relaxed">
             Cada bando comanda 4 torres, 4 alfiles (2 claros y 2 oscuros), 4 caballos, 2 reinas,
-            2 reyes reales y 16 peones en un tablero de 324 casillas.
+            2 reyes reales y 16 peones en un tablero de 256 casillas sin columnas vacías.
           </p>
         </div>
 
@@ -205,7 +205,7 @@ export const RulesView: React.FC<RulesViewProps> = ({
                         isLight ? 'sq-light' : 'sq-dark'
                       }`}
                     >
-                      {c === 0 && (r === 0 || r === 17) && (
+                      {c === 0 && (r === 0 || r === 15) && (
                         <span
                           className={`absolute top-0 left-0.5 text-[6px] font-mono leading-none ${
                             isLight ? 'text-[#6e4d33]' : 'text-[#e9d9be]/80'
@@ -214,7 +214,7 @@ export const RulesView: React.FC<RulesViewProps> = ({
                           {JUMBO_RANKS[r]}
                         </span>
                       )}
-                      {r === 17 && (c === 0 || c === 17) && (
+                      {r === 15 && (c === 0 || c === 15) && (
                         <span
                           className={`absolute bottom-0 right-0.5 text-[6px] font-mono leading-none ${
                             isLight ? 'text-[#6e4d33]' : 'text-[#e9d9be]/80'
@@ -258,18 +258,18 @@ export const RulesView: React.FC<RulesViewProps> = ({
             <div className="py-4 space-y-1.5">
               <h3 className="text-base font-semibold text-[#f2ece2]">03. Enroque en ambos flancos</h3>
               <p className="text-sm text-[#b8ab96] leading-relaxed">
-                El rey izquierdo (<span className="font-mono text-[#f2ece2]">f</span>) enroca con la
-                torre en <span className="font-mono text-[#f2ece2]">b</span> (rey→<span className="font-mono text-[#dfd5c5]">d</span>,
-                torre→<span className="font-mono text-[#dfd5c5]">e</span>), y el rey derecho (<span className="font-mono text-[#f2ece2]">m</span>)
-                con la torre en <span className="font-mono text-[#f2ece2]">q</span> (rey→<span className="font-mono text-[#dfd5c5]">o</span>,
-                torre→<span className="font-mono text-[#dfd5c5]">n</span>).
+                El rey izquierdo (<span className="font-mono text-[#f2ece2]">e</span>) enroca con la
+                torre en <span className="font-mono text-[#f2ece2]">a</span> (rey→<span className="font-mono text-[#dfd5c5]">c</span>,
+                torre→<span className="font-mono text-[#dfd5c5]">d</span>), y el rey derecho (<span className="font-mono text-[#f2ece2]">l</span>)
+                con la torre en <span className="font-mono text-[#f2ece2]">p</span> (rey→<span className="font-mono text-[#dfd5c5]">n</span>,
+                torre→<span className="font-mono text-[#dfd5c5]">m</span>).
               </p>
             </div>
             <div className="pt-4 space-y-1.5">
               <h3 className="text-base font-semibold text-[#f2ece2]">04. Motor de cálculo</h3>
               <p className="text-sm text-[#b8ab96] leading-relaxed">
                 Fairy-Stockfish usa bitboards de 128 bits y admite hasta 12×10 casillas. Por eso en
-                Jumbo 18×18 juega nuestro motor nativo 18×18 integrado, mientras que Mini 5×5 sigue
+                Jumbo 16×16 juega nuestro motor nativo C++ integrado, mientras que Mini 5×5 sigue
                 soportando Fairy-Stockfish arm64 en el APK.
               </p>
             </div>

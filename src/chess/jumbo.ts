@@ -17,9 +17,9 @@ import {
 } from './types';
 import { SearchOutput } from './ai';
 
-// Castling rights bitmask for Jumbo 18x18 (2 royal kings, each with a flanking rook)
-// Left wing: King f (col 5) <-> Rook b (col 1) -> King lands d (col 3), Rook lands e (col 4)
-// Right wing: King m (col 12) <-> Rook q (col 16) -> King lands o (col 14), Rook lands n (col 13)
+// Castling rights bitmask for Jumbo 16x16 (2 royal kings, each with a flanking rook)
+// Left wing: King e (col 4) <-> Rook a (col 0) -> King lands c (col 2), Rook lands d (col 3)
+// Right wing: King l (col 11) <-> Rook p (col 15) -> King lands n (col 13), Rook lands m (col 12)
 export const J_CASTLE_WL = 1;
 export const J_CASTLE_WR = 2;
 export const J_CASTLE_BL = 4;
@@ -27,12 +27,12 @@ export const J_CASTLE_BR = 8;
 export const J_CASTLE_ALL = J_CASTLE_WL | J_CASTLE_WR | J_CASTLE_BL | J_CASTLE_BR;
 
 // Symmetric double army (4 Rooks, 4 Knights, 4 Bishops, 2 Queens, 2 Kings, 16 Pawns per side)
-// Columns a (0) and r (17) start empty so the 16-piece formation is perfectly centered:
-//   a  b  c  d  e  f  g  h  i  j  k  l  m  n  o  p  q  r
-//   .  r  n  b  q  k  b  n  r  r  n  b  k  q  b  n  r  .
-// Notice Bishops sit on d(3), g(6), l(11), o(14) -> 2 dark + 2 light bishops!
+// Edge-to-edge across files a..p with zero empty corner columns:
+//   a  b  c  d  e  f  g  h  i  j  k  l  m  n  o  p
+//   r  n  b  q  k  b  n  r  r  n  b  k  q  b  n  r
+// Bishops sit on c(2), f(5), k(10), n(13) -> 2 light + 2 dark bishops!
 export const JUMBO_INITIAL_FEN =
-  '1rnbqkbnrrnbkqbnr1/1pppppppppppppppp1/18/18/18/18/18/18/18/18/18/18/18/18/18/18/1PPPPPPPPPPPPPPPP1/1RNBQKBNRRNBKQBNR1 w KQkq - 0 1';
+  'rnbqkbnrrnbkqbnr/pppppppppppppppp/16/16/16/16/16/16/16/16/16/16/16/16/PPPPPPPPPPPPPPPP/RNBQKBNRRNBKQBNR w KQkq - 0 1';
 
 const KNIGHT_OFFSETS: Array<[number, number]> = [
   [-2, -1], [-2, 1], [-1, -2], [-1, 2],
@@ -66,15 +66,15 @@ export function jumboCoordToSq(coord: string): number {
 
 export function createJumboInitialPosition(rules: RuleOptions = DEFAULT_RULES): Position {
   const board = new Int8Array(JUMBO_SQUARES);
-  const backPieces = [0, 4, 2, 3, 5, 6, 3, 2, 4, 4, 2, 3, 6, 5, 3, 2, 4, 0];
+  const backPieces = [4, 2, 3, 5, 6, 3, 2, 4, 4, 2, 3, 6, 5, 3, 2, 4];
 
   for (let c = 0; c < JUMBO_SIZE; c++) {
     const p = backPieces[c];
     if (p !== 0) {
-      board[0 * JUMBO_SIZE + c] = -p; // Rank 18 Black
-      board[1 * JUMBO_SIZE + c] = -1; // Rank 17 Black pawn
-      board[16 * JUMBO_SIZE + c] = 1; // Rank 2 White pawn
-      board[17 * JUMBO_SIZE + c] = p; // Rank 1 White
+      board[0 * JUMBO_SIZE + c] = -p; // Rank 16 Black
+      board[1 * JUMBO_SIZE + c] = -1; // Rank 15 Black pawn
+      board[14 * JUMBO_SIZE + c] = 1; // Rank 2 White pawn
+      board[15 * JUMBO_SIZE + c] = p; // Rank 1 White
     }
   }
 
@@ -238,8 +238,8 @@ function generatePseudoLegalJumboMoves(pos: Position, rules: RuleOptions): Move[
   const sign = turn === 'w' ? 1 : -1;
   const enemy: Color = turn === 'w' ? 'b' : 'w';
   const forward = turn === 'w' ? -1 : 1;
-  const startRow = turn === 'w' ? 16 : 1;
-  const promoRow = turn === 'w' ? 0 : 17;
+  const startRow = turn === 'w' ? 14 : 1;
+  const promoRow = turn === 'w' ? 0 : 15;
   const promoTypes = [5, 4, 3, 2];
 
   const isOwn = (p: number) => (turn === 'w' ? p > 0 : p < 0);
@@ -339,64 +339,64 @@ function generatePseudoLegalJumboMoves(pos: Position, rules: RuleOptions): Move[
         }
       }
 
-      // Dual-wing castling on 18x18:
-      // Left king f (col 5) -> d (col 3), Rook b (col 1) -> e (col 4)
-      // Right king m (col 12) -> o (col 14), Rook q (col 16) -> n (col 13)
+      // Dual-wing castling on 16x16:
+      // Left king e (col 4) -> c (col 2), Rook a (col 0) -> d (col 3)
+      // Right king l (col 11) -> n (col 13), Rook p (col 15) -> m (col 12)
       if (rules.allowCastling) {
         const rowBase = r * JUMBO_SIZE;
-        if (turn === 'w' && r === 17) {
+        if (turn === 'w' && r === 15) {
           if (
-            c === 5 &&
+            c === 4 &&
             (pos.castling & J_CASTLE_WL) !== 0 &&
-            board[rowBase + 1] === 4 &&
+            board[rowBase + 0] === 4 &&
+            board[rowBase + 1] === EMPTY &&
             board[rowBase + 2] === EMPTY &&
             board[rowBase + 3] === EMPTY &&
-            board[rowBase + 4] === EMPTY &&
-            !isJumboSquareAttacked(board, rowBase + 5, enemy) &&
             !isJumboSquareAttacked(board, rowBase + 4, enemy) &&
-            !isJumboSquareAttacked(board, rowBase + 3, enemy)
+            !isJumboSquareAttacked(board, rowBase + 3, enemy) &&
+            !isJumboSquareAttacked(board, rowBase + 2, enemy)
           ) {
-            moves.push({ from: rowBase + 5, to: rowBase + 3, piece, captured: EMPTY, isCastle: true });
+            moves.push({ from: rowBase + 4, to: rowBase + 2, piece, captured: EMPTY, isCastle: true });
           }
           if (
-            c === 12 &&
+            c === 11 &&
             (pos.castling & J_CASTLE_WR) !== 0 &&
-            board[rowBase + 16] === 4 &&
+            board[rowBase + 15] === 4 &&
+            board[rowBase + 12] === EMPTY &&
             board[rowBase + 13] === EMPTY &&
             board[rowBase + 14] === EMPTY &&
-            board[rowBase + 15] === EMPTY &&
+            !isJumboSquareAttacked(board, rowBase + 11, enemy) &&
             !isJumboSquareAttacked(board, rowBase + 12, enemy) &&
-            !isJumboSquareAttacked(board, rowBase + 13, enemy) &&
-            !isJumboSquareAttacked(board, rowBase + 14, enemy)
+            !isJumboSquareAttacked(board, rowBase + 13, enemy)
           ) {
-            moves.push({ from: rowBase + 12, to: rowBase + 14, piece, captured: EMPTY, isCastle: true });
+            moves.push({ from: rowBase + 11, to: rowBase + 13, piece, captured: EMPTY, isCastle: true });
           }
         } else if (turn === 'b' && r === 0) {
           if (
-            c === 5 &&
+            c === 4 &&
             (pos.castling & J_CASTLE_BL) !== 0 &&
-            board[rowBase + 1] === -4 &&
+            board[rowBase + 0] === -4 &&
+            board[rowBase + 1] === EMPTY &&
             board[rowBase + 2] === EMPTY &&
             board[rowBase + 3] === EMPTY &&
-            board[rowBase + 4] === EMPTY &&
-            !isJumboSquareAttacked(board, rowBase + 5, enemy) &&
             !isJumboSquareAttacked(board, rowBase + 4, enemy) &&
-            !isJumboSquareAttacked(board, rowBase + 3, enemy)
+            !isJumboSquareAttacked(board, rowBase + 3, enemy) &&
+            !isJumboSquareAttacked(board, rowBase + 2, enemy)
           ) {
-            moves.push({ from: rowBase + 5, to: rowBase + 3, piece, captured: EMPTY, isCastle: true });
+            moves.push({ from: rowBase + 4, to: rowBase + 2, piece, captured: EMPTY, isCastle: true });
           }
           if (
-            c === 12 &&
+            c === 11 &&
             (pos.castling & J_CASTLE_BR) !== 0 &&
-            board[rowBase + 16] === -4 &&
+            board[rowBase + 15] === -4 &&
+            board[rowBase + 12] === EMPTY &&
             board[rowBase + 13] === EMPTY &&
             board[rowBase + 14] === EMPTY &&
-            board[rowBase + 15] === EMPTY &&
+            !isJumboSquareAttacked(board, rowBase + 11, enemy) &&
             !isJumboSquareAttacked(board, rowBase + 12, enemy) &&
-            !isJumboSquareAttacked(board, rowBase + 13, enemy) &&
-            !isJumboSquareAttacked(board, rowBase + 14, enemy)
+            !isJumboSquareAttacked(board, rowBase + 13, enemy)
           ) {
-            moves.push({ from: rowBase + 12, to: rowBase + 14, piece, captured: EMPTY, isCastle: true });
+            moves.push({ from: rowBase + 11, to: rowBase + 13, piece, captured: EMPTY, isCastle: true });
           }
         }
       }
@@ -429,12 +429,12 @@ function applyJumboMutate(
     const fromC = move.from % JUMBO_SIZE;
     const toC = move.to % JUMBO_SIZE;
     const base = r * JUMBO_SIZE;
-    if (fromC === 5 && toC === 3) {
-      rookFrom = base + 1;
-      rookTo = base + 4;
-    } else if (fromC === 12 && toC === 14) {
-      rookFrom = base + 16;
-      rookTo = base + 13;
+    if (fromC === 4 && toC === 2) {
+      rookFrom = base + 0;
+      rookTo = base + 3;
+    } else if (fromC === 11 && toC === 13) {
+      rookFrom = base + 15;
+      rookTo = base + 12;
     }
     if (rookFrom >= 0) {
       rookPiece = board[rookFrom];
@@ -487,14 +487,14 @@ export function makeJumboMove(pos: Position, move: Move, rules: RuleOptions = DE
   applyJumboMutate(next.board, move);
 
   // Update dual-wing castling rights
-  const wLeftKingSq = 17 * JUMBO_SIZE + 5;
-  const wLeftRookSq = 17 * JUMBO_SIZE + 1;
-  const wRightKingSq = 17 * JUMBO_SIZE + 12;
-  const wRightRookSq = 17 * JUMBO_SIZE + 16;
-  const bLeftKingSq = 0 * JUMBO_SIZE + 5;
-  const bLeftRookSq = 0 * JUMBO_SIZE + 1;
-  const bRightKingSq = 0 * JUMBO_SIZE + 12;
-  const bRightRookSq = 0 * JUMBO_SIZE + 16;
+  const wLeftKingSq = 15 * JUMBO_SIZE + 4;
+  const wLeftRookSq = 15 * JUMBO_SIZE + 0;
+  const wRightKingSq = 15 * JUMBO_SIZE + 11;
+  const wRightRookSq = 15 * JUMBO_SIZE + 15;
+  const bLeftKingSq = 0 * JUMBO_SIZE + 4;
+  const bLeftRookSq = 0 * JUMBO_SIZE + 0;
+  const bRightKingSq = 0 * JUMBO_SIZE + 11;
+  const bRightRookSq = 0 * JUMBO_SIZE + 15;
 
   if (move.from === wLeftKingSq || move.from === wLeftRookSq || move.to === wLeftRookSq) {
     next.castling &= ~J_CASTLE_WL;
@@ -550,7 +550,7 @@ export function jumboMoveToSan(
 
   if (move.isCastle) {
     const toC = move.to % JUMBO_SIZE;
-    return { san: `${toC === 3 ? 'O-O-O' : 'O-O'}${suffix}`, isCheck, isCheckmate: isMate };
+    return { san: `${toC === 2 ? 'O-O-O' : 'O-O'}${suffix}`, isCheck, isCheckmate: isMate };
   }
 
   const type = Math.abs(move.piece);
@@ -717,17 +717,17 @@ export function evaluateJumboPosition(
     const isWhite = p > 0;
     const r = Math.floor(i / JUMBO_SIZE);
     const c = i % JUMBO_SIZE;
-    const adv = isWhite ? 17 - r : r;
-    const distC = Math.abs(r - 8.5) + Math.abs(c - 8.5);
-    const center = Math.max(0, 15 - distC);
-    const edgePen = c === 0 || c === 17 ? -12 : 0;
+    const adv = isWhite ? 15 - r : r;
+    const distC = Math.abs(r - 7.5) + Math.abs(c - 7.5);
+    const center = Math.max(0, 14 - distC);
+    const edgePen = c === 0 || c === 15 ? -10 : 0;
 
     let mgV = PIECE_VALUES[t];
     let egV = t === 1 ? 115 : t === 2 ? 305 : t === 3 ? 345 : t === 4 ? 560 : t === 5 ? 1010 : PIECE_VALUES[t];
 
     if (t === 1) {
-      mgV += adv * 7 + center * 1.6 + (adv >= 12 ? (adv - 11) * 18 : 0);
-      egV += adv * 12 + (adv >= 10 ? (adv - 9) * 28 : 0);
+      mgV += adv * 7 + center * 1.6 + (adv >= 10 ? (adv - 9) * 18 : 0);
+      egV += adv * 12 + (adv >= 9 ? (adv - 8) * 28 : 0);
       if (isWhite) wPawnsFile[c]++;
       else bPawnsFile[c]++;
     } else if (t === 2) {
@@ -735,16 +735,16 @@ export function evaluateJumboPosition(
       egV += Math.round(center * 2.8) + edgePen;
       phase += 1;
     } else if (t === 3) {
-      const diag = Math.max(0, 12 - Math.abs(Math.abs(c - 8.5) - Math.abs(r - 8.5)) * 2);
+      const diag = Math.max(0, 11 - Math.abs(Math.abs(c - 7.5) - Math.abs(r - 7.5)) * 2);
       mgV += Math.round((center * 2.8 + diag * 1.8) * playStyle.attackWeight);
       egV += Math.round(center * 2.8 + diag * 1.8);
       if (isWhite) wBish++;
       else bBish++;
       phase += 1;
     } else if (t === 4) {
-      const rCent = Math.max(0, 8 - Math.abs(c - 8.5));
-      mgV += Math.round((adv * 1.8 + rCent * 2 + (adv === 16 ? 26 : 0)) * playStyle.attackWeight);
-      egV += Math.round(adv * 2.6 + rCent * 2 + (adv === 16 ? 30 : 0));
+      const rCent = Math.max(0, 7.5 - Math.abs(c - 7.5));
+      mgV += Math.round((adv * 1.8 + rCent * 2 + (adv === 14 ? 26 : 0)) * playStyle.attackWeight);
+      egV += Math.round(adv * 2.6 + rCent * 2 + (adv === 14 ? 30 : 0));
       rooks.push({ sq: i, c, isWhite });
       phase += 2;
     } else if (t === 5) {
@@ -752,7 +752,7 @@ export function evaluateJumboPosition(
       egV += Math.round(center * 2.6);
       phase += 4;
     } else if (t === 6) {
-      const wing = (c >= 2 && c <= 6) || (c >= 11 && c <= 15) ? 18 : 0;
+      const wing = (c >= 1 && c <= 5) || (c >= 10 && c <= 14) ? 18 : 0;
       mgV += Math.round((-adv * 11 + wing) * playStyle.kingSafetyWeight);
       egV += Math.round(center * 3.5);
       if (isWhite) wKings.push(i);
@@ -836,7 +836,7 @@ function scoreJumboMove(
   if (move.isCastle) return 6500000;
   const r = Math.floor(move.to / JUMBO_SIZE);
   const c = move.to % JUMBO_SIZE;
-  const center = Math.max(0, 17 - (Math.abs(r - 8.5) + Math.abs(c - 8.5)));
+  const center = Math.max(0, 15 - (Math.abs(r - 7.5) + Math.abs(c - 7.5)));
   return (history.get(uci) || 0) + center * 4;
 }
 
@@ -907,8 +907,10 @@ export function searchJumboBestMove(
 
     if (ply > 0) {
       if (pos.halfMoveClock >= 100) return 0;
-      const repKey = jumboPositionKey(pos);
-      if ((repetitionCounts[repKey] || 0) >= 2) return 0;
+      if (pos.fullMoveNumber >= 50) {
+        const repKey = jumboPositionKey(pos);
+        if ((repetitionCounts[repKey] || 0) >= 2) return 0;
+      }
     }
 
     const inChk = isJumboInCheck(pos.board, pos.turn);

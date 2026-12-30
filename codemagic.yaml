@@ -85,7 +85,7 @@ workflows:
           ls -lh libfairystockfish.so
           file libfairystockfish.so
 
-      - name: Build native JumboEngine 18x18 (arm64-v8a)
+      - name: Build native JumboEngine 16x16 (arm64-v8a)
         script: |
           set -euo pipefail
           export PATH="$TOOLCHAIN:$PATH"

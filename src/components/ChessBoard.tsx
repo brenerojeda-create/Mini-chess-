@@ -62,7 +62,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   boardTheme = 'clasica',
   pieceSet = 'clasico',
 }) => {
-  const isJumbo = variant === 'jumbo18';
+  const isJumbo = variant === 'jumbo16';
   const size = isJumbo ? JUMBO_SIZE : BOARD_SIZE;
   const files = isJumbo ? JUMBO_FILES : FILES;
   const ranks = isJumbo ? JUMBO_RANKS : RANKS;
@@ -171,7 +171,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   );
   const visCols = visRows;
 
-  const whiteAdvantage = isMate && mateIn !== null ? mateIn > 0 : evalCp >= 0;
+  const activeSuggestedMove = useMemo(() => {
+    if (!suggestedMove) return null;
+    if (suggestedMove.from < 0 || suggestedMove.from >= size * size) return null;
+    const p = position.board[suggestedMove.from];
+    if (p === 0) return null;
+    const belongsToTurn = position.turn === 'w' ? p > 0 : p < 0;
+    return belongsToTurn ? suggestedMove : null;
+  }, [suggestedMove, position.board, position.turn, size]);
 
   const sqCenter = (sq: number) => {
     const r = Math.floor(sq / size);
@@ -205,6 +212,15 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     const y2 = b.y - uy * tipPull;
     return (
       <g opacity={opacity}>
+        <line
+          x1={a.x}
+          y1={a.y}
+          x2={x2}
+          y2={y2}
+          stroke="rgba(19, 17, 15, 0.45)"
+          strokeWidth={strokeRatio * 1.45}
+          strokeLinecap="round"
+        />
         <circle cx={a.x} cy={a.y} r={strokeRatio * 1.15} fill={color} />
         <line
           x1={a.x}
@@ -221,48 +237,34 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   };
 
   return (
-    <div className="flex items-stretch gap-3 w-full select-none">
-      {/* Vertical Evaluation Bar */}
+    <div className="flex flex-col gap-1 w-full select-none">
+      {/* Slim Horizontal Evaluation Bar (zero horizontal width wasted, no clipped text) */}
       {showEvalBar && (
         <div
-          className="relative w-6 shrink-0 rounded-md overflow-hidden bg-[#221d19] border border-[#3d352c] flex flex-col justify-between"
+          className="relative h-2 w-full rounded-full overflow-hidden bg-[#26211c] border border-[#3d352c] flex"
           aria-label={`Evaluación: ${evalLabel}`}
           title={`Evaluación: ${evalLabel}`}
         >
-          {/* Black / White regions swap when flipped */}
           <div
-            className="w-full transition-all duration-300 ease-out"
+            className="h-full transition-all duration-300 ease-out"
             style={{
-              height: `${flipped ? whitePercent : 100 - whitePercent}%`,
-              backgroundColor: flipped ? '#efe6d5' : '#26211c',
-            }}
-          />
-          <div
-            className="w-full flex-1 transition-all duration-300 ease-out"
-            style={{
+              width: `${flipped ? 100 - whitePercent : whitePercent}%`,
               backgroundColor: flipped ? '#26211c' : '#efe6d5',
             }}
           />
-          <span
-            className={`absolute left-1/2 -translate-x-1/2 font-mono text-[9px] font-semibold tabular-nums leading-none pointer-events-none ${
-              whiteAdvantage
-                ? flipped
-                  ? 'top-1.5 text-[#1b1815]'
-                  : 'bottom-1.5 text-[#1b1815]'
-                : flipped
-                  ? 'bottom-1.5 text-[#efe6d5]'
-                  : 'top-1.5 text-[#efe6d5]'
-            }`}
-          >
-            {evalLabel}
-          </span>
+          <div
+            className="h-full flex-1 transition-all duration-300 ease-out"
+            style={{
+              backgroundColor: flipped ? '#efe6d5' : '#26211c',
+            }}
+          />
         </div>
       )}
 
-      {/* Board Frame */}
+      {/* Board Frame (edge-to-edge on mobile/tablet) */}
       <div
-        className={`relative flex-1 aspect-square board-frame-${boardTheme} rounded-xl ${
-          isJumbo ? 'p-1.5 sm:p-2.5' : 'p-2.5 sm:p-3.5'
+        className={`relative w-full aspect-square board-frame-${boardTheme} rounded-xl ${
+          isJumbo ? 'p-1 sm:p-1.5' : 'p-2 sm:p-3'
         } transition-colors duration-300`}
       >
         <div
@@ -323,25 +325,27 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     interactive ? 'cursor-pointer' : 'cursor-default'
                   }`}
                 >
-                  {/* Last move tint */}
+                  {/* Last move tint (high-contrast origin + destination) */}
                   {(isLastFrom || isLastTo) && (
                     <div
                       className="absolute inset-0 pointer-events-none"
                       style={{
                         backgroundColor: isLastTo
-                          ? 'rgba(217, 165, 72, 0.52)'
-                          : 'rgba(217, 165, 72, 0.30)',
+                          ? 'rgba(245, 180, 62, 0.58)'
+                          : 'rgba(245, 180, 62, 0.36)',
                         boxShadow: isLastTo
                           ? isJumbo
-                            ? 'inset 0 0 0 1.5px rgba(255, 224, 150, 0.85)'
-                            : 'inset 0 0 0 2.5px rgba(255, 224, 150, 0.85)'
-                          : undefined,
+                            ? 'inset 0 0 0 2px rgba(255, 234, 170, 0.96)'
+                            : 'inset 0 0 0 3px rgba(255, 234, 170, 0.96)'
+                          : isJumbo
+                            ? 'inset 0 0 0 1px rgba(255, 214, 128, 0.65)'
+                            : 'inset 0 0 0 2px rgba(255, 214, 128, 0.65)',
                       }}
                     />
                   )}
 
                   {/* Suggested target ring */}
-                  {suggestedMove && suggestedMove.to === sq && (
+                  {activeSuggestedMove && activeSuggestedMove.to === sq && (
                     <div
                       className="absolute inset-0 pointer-events-none"
                       style={{
@@ -464,7 +468,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           )}
 
           {/* SVG Arrow Overlay: Last Move (amber) & Suggested Move (emerald) */}
-          {(lastMove || suggestedMove) && (
+          {(lastMove || activeSuggestedMove) && (
             <svg
               viewBox={`0 0 ${size} ${size}`}
               className="absolute inset-0 w-full h-full pointer-events-none z-25"
@@ -501,13 +505,13 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   isJumbo ? 0.16 : 0.13,
                   0.78,
                 )}
-              {suggestedMove &&
+              {activeSuggestedMove &&
                 renderArrow(
-                  suggestedMove.from,
-                  suggestedMove.to,
+                  activeSuggestedMove.from,
+                  activeSuggestedMove.to,
                   '#34d399',
                   'arrow-suggested',
-                  isJumbo ? 0.21 : 0.16,
+                  isJumbo ? 0.20 : 0.16,
                   0.92,
                 )}
             </svg>

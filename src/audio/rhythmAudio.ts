@@ -73,7 +73,7 @@ class RhythmAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain) return;
     this.masterGain.gain.setValueAtTime(Math.max(0, Math.min(1, volume)), ctx.currentTime);
-    const effectiveStyle = style === 'off' ? 'wood' : style;
+    const effectiveStyle = style === 'off' ? 'ambient' : style;
     const intervalMs = (60 / Math.max(60, Math.min(140, bpm)) / 2) * 1000;
     for (let i = 0; i < 4; i++) {
       window.setTimeout(() => {
@@ -180,7 +180,26 @@ class RhythmAudioEngine {
     const s = step % 8;
     const boost = urgent ? 1.25 : 1;
 
-    if (style === 'wood') {
+    if (style === 'ambient') {
+      // Gentle, non-fatiguing warm pentatonic marimba + muted pulse (zero harsh highs)
+      const pentatonic = [261.63, 293.66, 329.63, 392.0, 440.0, 329.63, 293.66, 392.0];
+      if (s === 0) {
+        this.playSoftBass(98, 0.14 * boost, 0.24);
+        this.playWoodBlock(pentatonic[0], 0.08 * boost, 0.18);
+      } else if (s === 2) {
+        this.playWoodBlock(pentatonic[2], 0.065 * boost, 0.16);
+      } else if (s === 4) {
+        this.playSoftBass(110, 0.1 * boost, 0.2);
+        this.playWoodBlock(pentatonic[3], 0.075 * boost, 0.17);
+      } else if (s === 6) {
+        this.playWoodBlock(pentatonic[5], 0.055 * boost, 0.15);
+      } else if (s === 7 && urgent) {
+        this.playWoodBlock(440, 0.06, 0.09);
+      }
+      if (s % 2 === 0) {
+        this.playShaker(0.018 * boost, 3600, 0.035);
+      }
+    } else if (style === 'wood') {
       // Minimalist wooden club pulse: 1 . 3 . 5 . 7 .
       if (s === 0) {
         this.playSoftBass(112, 0.2 * boost, 0.12);
@@ -227,8 +246,9 @@ class RhythmAudioEngine {
 
     switch (event) {
       case 'move': {
-        this.playWoodBlock(360, 0.48, 0.065);
-        this.playShaker(0.08, 1800, 0.025);
+        this.playSoftBass(168, 0.28, 0.075);
+        this.playWoodBlock(365, 0.5, 0.065);
+        this.playShaker(0.085, 1900, 0.025);
         break;
       }
       case 'capture': {

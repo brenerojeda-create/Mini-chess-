@@ -109,7 +109,9 @@ function loadSavedGames(): SavedGameRecord[] {
     const raw = localStorage.getItem(STORAGE_KEY_GAMES);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    // Filter out legacy 18x18 games whose square indices (0..323) don't match 16x16 (0..255)
+    return parsed.filter((g) => g && (g.variant === 'mini5' || g.variant === 'jumbo16'));
   } catch {
     return [];
   }
@@ -121,10 +123,10 @@ function parseUciToSquares(
 ): { from: number; to: number } | null {
   if (!uci || uci.length < 4) return null;
   const clean = uci.trim().toLowerCase();
-  const match = clean.match(/^([a-r][0-9]{1,2})([a-r][0-9]{1,2})/);
+  const match = clean.match(/^([a-p][0-9]{1,2})([a-p][0-9]{1,2})/);
   if (!match) return null;
-  const from = variant === 'jumbo18' ? jumboCoordToSq(match[1]) : coordToSquare(match[1]);
-  const to = variant === 'jumbo18' ? jumboCoordToSq(match[2]) : coordToSquare(match[2]);
+  const from = variant === 'jumbo16' ? jumboCoordToSq(match[1]) : coordToSquare(match[1]);
+  const to = variant === 'jumbo16' ? jumboCoordToSq(match[2]) : coordToSquare(match[2]);
   if (from < 0 || to < 0 || from === to) return null;
   return { from, to };
 }
@@ -168,9 +170,9 @@ const DEFAULT_PREFS: SavedPrefs = {
   rules: DEFAULT_RULES,
   audioSettings: {
     sfxEnabled: true,
-    rhythmStyle: 'off',
-    bpm: 88,
-    volume: 0.55,
+    rhythmStyle: 'ambient',
+    bpm: 74,
+    volume: 0.5,
   },
 };
 
@@ -194,7 +196,10 @@ function loadPrefs(): SavedPrefs {
     return {
       ...DEFAULT_PREFS,
       ...parsed,
-      variant: parsed.variant === 'jumbo18' ? 'jumbo18' : 'mini5',
+      variant:
+        (parsed.variant as string) === 'jumbo16' || (parsed.variant as string) === 'jumbo18'
+          ? 'jumbo16'
+          : 'mini5',
       rules: { ...DEFAULT_RULES, ...(parsed.rules || {}) },
       fairyUci: mergedFairy,
       appearance: { ...DEFAULT_APPEARANCE, ...(parsed.appearance || {}) },
@@ -259,17 +264,17 @@ export default function App() {
 
   // Game state
   const [position, setPosition] = useState<Position>(() =>
-    initialPrefs.variant === 'jumbo18'
+    initialPrefs.variant === 'jumbo16'
       ? createJumboInitialPosition(initialPrefs.rules)
       : createInitialPosition(initialPrefs.rules),
   );
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [repetitionCounts, setRepetitionCounts] = useState<Record<string, number>>(() => {
     const init =
-      initialPrefs.variant === 'jumbo18'
+      initialPrefs.variant === 'jumbo16'
         ? createJumboInitialPosition(initialPrefs.rules)
         : createInitialPosition(initialPrefs.rules);
-    const key = initialPrefs.variant === 'jumbo18' ? jumboPositionKey(init) : positionKey(init);
+    const key = initialPrefs.variant === 'jumbo16' ? jumboPositionKey(init) : positionKey(init);
     return { [key]: 1 };
   });
   const [status, setStatus] = useState<GameStatus>('playing');
@@ -422,6 +427,32 @@ export default function App() {
     }
   }, [isFullscreen]);
 
+  // Unlock Web Audio on first touch/click anywhere (critical for Android WebView)
+  useEffect(() => {
+    const unlockOnce = () => {
+      rhythmAudio.unlock();
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    window.addEventListener('keydown', unlockOnce);
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+  }, []);
+
+  // Play tactile SFX on each Autoplay step
+  useEffect(() => {
+    if (!isAutoplaying || viewIndex < 0 || viewIndex >= history.length) return;
+    const entry = history[viewIndex];
+    if (entry.isCheck) rhythmAudio.play('check');
+    else if (entry.move.promotion) rhythmAudio.play('promote');
+    else if (entry.move.isCastle) rhythmAudio.play('castle');
+    else if (entry.move.captured !== 0) rhythmAudio.play('capture');
+    else rhythmAudio.play('move');
+  }, [isAutoplaying, viewIndex, history]);
+
   // Autoplay saved/reviewed game moves at configurable interval (default 1.7s)
   useEffect(() => {
     if (!isAutoplaying || history.length === 0) return;
@@ -525,7 +556,7 @@ export default function App() {
         const bLabel = cur.mode === 'human_vs_engine' && cur.humanColor === 'b' ? 'Jugador' : `Motor ${getLevelConfig(cur.blackLevel).name}`;
         const rec: SavedGameRecord = {
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          title: `${cur.variant === 'jumbo18' ? 'Jumbo 18×18' : 'Mini 5×5'}`,
+          title: `${cur.variant === 'jumbo16' ? 'Jumbo 16×16' : 'Mini 5×5'}`,
           variant: cur.variant,
           mode: cur.mode,
           whiteName: cur.mode === 'human_vs_human' ? 'Blancas' : wLabel,
@@ -589,7 +620,7 @@ export default function App() {
     (move: Move, elapsedThinkMs?: number, evalFromEngine?: number) => {
       const cur = stateRef.current;
       if (cur.status !== 'playing') return;
-      const isJumbo = cur.variant === 'jumbo18';
+      const isJumbo = cur.variant === 'jumbo16';
 
       const legal = isJumbo
         ? generateJumboLegalMoves(cur.position, cur.rules)
@@ -685,7 +716,7 @@ export default function App() {
         return;
       }
 
-      if ((newRepCounts[keyAfter] || 0) >= 3) {
+      if ((newRepCounts[keyAfter] || 0) >= 3 && (!isJumbo || nextPos.fullMoveNumber >= 50)) {
         finalizeGame('draw_repetition', null, 'Tablas por triple repetición');
         return;
       }
@@ -816,9 +847,9 @@ export default function App() {
       activeSearchGameIdRef.current = currentGameId;
       setIsThinking(true);
 
-      const isJumbo = cur.variant === 'jumbo18';
+      const isJumbo = cur.variant === 'jumbo16';
       const selectedBackend = cur.position.turn === 'w' ? cur.whiteBackend : cur.blackBackend;
-      // Fairy-Stockfish bitboards cap at 12x10, so Jumbo 18x18 always uses the dedicated 18x18 engine
+      // Fairy-Stockfish bitboards cap at 12x10, so Jumbo 16x16 always uses the dedicated 16x16 engine
       const shouldUseFairy =
         !isJumbo &&
         cur.fairyAvailable &&
@@ -995,7 +1026,7 @@ export default function App() {
         }
         if (next <= 0) {
           const suff =
-            cur.variant === 'jumbo18'
+            cur.variant === 'jumbo16'
               ? hasJumboSufficientMaterial(cur.position.board, 'b')
               : hasSufficientMatingMaterial(cur.position.board, 'b');
           if (suff) {
@@ -1016,7 +1047,7 @@ export default function App() {
         }
         if (next <= 0) {
           const suff =
-            cur.variant === 'jumbo18'
+            cur.variant === 'jumbo16'
               ? hasJumboSufficientMaterial(cur.position.board, 'w')
               : hasSufficientMatingMaterial(cur.position.board, 'w');
           if (suff) {
@@ -1058,7 +1089,7 @@ export default function App() {
       const nextColor = override?.humanColor ?? humanColor;
       const nextRules = override?.rules ?? rules;
       const nextTc = override?.timeControl ?? timeControl;
-      const isJumbo = nextVariant === 'jumbo18';
+      const isJumbo = nextVariant === 'jumbo16';
 
       const initPos = isJumbo
         ? createJumboInitialPosition(nextRules)
@@ -1101,7 +1132,7 @@ export default function App() {
     if (mode !== 'engine_vs_engine' || isTerminalStatus(status)) return;
     rhythmAudio.unlock();
     const cur = stateRef.current;
-    const isJumbo = cur.variant === 'jumbo18';
+    const isJumbo = cur.variant === 'jumbo16';
     const levelId = cur.position.turn === 'w' ? cur.whiteLevel : cur.blackLevel;
     const level = getLevelConfig(levelId);
     const reqId = ++searchReqIdRef.current;
@@ -1207,7 +1238,7 @@ export default function App() {
   const handleUndo = () => {
     if (history.length === 0 || isThinking) return;
     if (isTerminalStatus(status)) return;
-    const isJumbo = variant === 'jumbo18';
+    const isJumbo = variant === 'jumbo16';
     const pliesToUndo = mode === 'human_vs_engine' && history.length >= 2 ? 2 : 1;
     const targetLen = Math.max(0, history.length - pliesToUndo);
     const nextHistory = history.slice(0, targetLen);
@@ -1273,7 +1304,7 @@ export default function App() {
   // Board interaction
   const liveLegalMoves = useMemo(
     () =>
-      variant === 'jumbo18'
+      variant === 'jumbo16'
         ? generateJumboLegalMoves(position, rules)
         : generateLegalMoves(position, rules),
     [variant, position, rules],
@@ -1350,16 +1381,16 @@ export default function App() {
     viewIndex >= 0 && viewIndex < history.length
       ? history[viewIndex].fenAfter
       : history.length > 0
-        ? variant === 'jumbo18'
+        ? variant === 'jumbo16'
           ? jumboPositionToFen(position)
           : positionToFen(position)
-        : variant === 'jumbo18'
+        : variant === 'jumbo16'
           ? JUMBO_INITIAL_FEN
           : INITIAL_FEN;
 
   const material = useMemo(
     () =>
-      variant === 'jumbo18'
+      variant === 'jumbo16'
         ? getJumboMaterialSummary(displayedPosition.board)
         : getMaterialSummary(displayedPosition.board),
     [variant, displayedPosition],
@@ -1375,10 +1406,10 @@ export default function App() {
     variant === 'mini5' && fairyAvailable && (blackBackend === 'auto' || blackBackend === 'fairy');
 
   const whiteName = isWhiteEngine
-    ? `${whiteUsesFairy ? 'Fairy-Stockfish' : variant === 'jumbo18' ? 'Motor 18×18' : 'Motor'} ${getLevelConfig(whiteLevel).name}`
+    ? `${whiteUsesFairy ? 'Fairy-Stockfish' : variant === 'jumbo16' ? (jumboAvailable ? 'JumboEngine C++' : 'Motor 16×16') : 'Motor'} ${getLevelConfig(whiteLevel).name}`
     : 'Blancas';
   const blackName = isBlackEngine
-    ? `${blackUsesFairy ? 'Fairy-Stockfish' : variant === 'jumbo18' ? 'Motor 18×18' : 'Motor'} ${getLevelConfig(blackLevel).name}`
+    ? `${blackUsesFairy ? 'Fairy-Stockfish' : variant === 'jumbo16' ? (jumboAvailable ? 'JumboEngine C++' : 'Motor 16×16') : 'Motor'} ${getLevelConfig(blackLevel).name}`
     : 'Negras';
 
   const whiteRole =
@@ -1396,7 +1427,7 @@ export default function App() {
   const renderPlayerBar = (side: Color) => {
     const isWhite = side === 'w';
     const inChk =
-      variant === 'jumbo18'
+      variant === 'jumbo16'
         ? isJumboInCheck(displayedPosition.board, side)
         : isInCheck(displayedPosition.board, side);
     return (
@@ -1423,7 +1454,7 @@ export default function App() {
     if (history.length === 0) return;
     const rec: SavedGameRecord = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      title: variant === 'jumbo18' ? 'Jumbo 18×18' : 'Mini 5×5',
+      title: variant === 'jumbo16' ? 'Jumbo 16×16' : 'Mini 5×5',
       variant,
       mode,
       whiteName,
@@ -1464,7 +1495,7 @@ export default function App() {
       stopFairyStockfish();
       stopJumboEngine();
 
-      const isJumbo = game.variant === 'jumbo18';
+      const isJumbo = game.variant === 'jumbo16';
       let curPos = isJumbo ? createJumboInitialPosition(game.rules) : createInitialPosition(game.rules);
       const rebuilt: HistoryEntry[] = [];
       const rep: Record<string, number> = {
@@ -1529,24 +1560,24 @@ export default function App() {
     return evalCp > 0 ? `+${v}` : evalCp === 0 ? '0.0' : v;
   }, [evalCp, isMateEval, mateInEval]);
 
-  // Responsive board dimension: maximize in BOTH portrait and landscape
+  // Responsive board dimension: maximize edge-to-edge in BOTH portrait and landscape
   const maxBoardWidthStyle: React.CSSProperties = isFullscreen
-    ? { width: 'min(calc(100vw - 56px), calc(100dvh - 116px))' }
-    : { width: 'min(calc(100vw - 44px), calc(100dvh - 208px))' };
+    ? { width: 'min(calc(100vw - 8px), calc(100dvh - 150px))' }
+    : { width: 'min(calc(100vw - 10px), calc(100dvh - 208px))' };
 
   return (
     <div className="min-h-dvh flex flex-col bg-[#13110f] text-[#f2ece2]">
       {/* Compact Header (hidden in fullscreen for maximum board space) */}
       {!isFullscreen && (
         <header className="border-b border-[#26211c] bg-[#161310]/95 backdrop-blur-sm sticky top-0 z-30">
-          <div className="max-w-[1440px] mx-auto px-3 sm:px-5 h-13 flex items-center justify-between gap-3">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-5 h-12 flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setView('board')}
-              className="text-lg font-semibold tracking-tight text-[#f2ece2] whitespace-nowrap shrink-0 cursor-pointer"
+              className="text-base sm:text-lg font-semibold tracking-tight text-[#f2ece2] whitespace-nowrap shrink-0 cursor-pointer"
               style={{ fontFamily: 'var(--font-display)' }}
             >
-              {variant === 'jumbo18' ? 'Jumbo 18×18' : 'Gardner 5×5'}
+              {variant === 'jumbo16' ? 'Jumbo 16×16' : 'Gardner 5×5'}
             </button>
 
             <nav className="hidden sm:flex items-center gap-5 text-xs font-medium">
@@ -1605,30 +1636,8 @@ export default function App() {
         </header>
       )}
 
-      {/* Minimal floating controls when in Fullscreen */}
-      {isFullscreen && (
-        <div className="fixed top-2 right-2 z-40 flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setDrawerOpen((o) => !o)}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#1b1815]/90 backdrop-blur border border-[#3d352c] text-xs font-semibold text-[#f2ece2] cursor-pointer shadow-lg"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-[#c89b54]" />
-            <span>Opciones</span>
-          </button>
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#1b1815]/90 backdrop-blur border border-[#3d352c] text-xs font-medium text-[#dfd5c5] cursor-pointer shadow-lg"
-            title="Salir de pantalla completa"
-          >
-            <Minimize2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
       {/* Main Content */}
-      <main className="flex-1">
+      <main className="flex-1 flex flex-col">
         {view === 'rules' && (
           <RulesView
             onBackToBoard={() => setView('board')}
@@ -1644,50 +1653,70 @@ export default function App() {
         )}
 
         {view === 'board' && (
-          <div className={`w-full flex flex-col items-center justify-center px-2 sm:px-4 ${isFullscreen ? 'py-2' : 'py-2.5 sm:py-3.5'}`}>
-            {/* Maximized responsive board column */}
+          <div className={`w-full flex-1 flex flex-col items-center justify-center px-1 sm:px-2 ${isFullscreen ? 'py-1.5' : 'py-2 sm:py-2.5'}`}>
+            {/* Maximized edge-to-edge board column */}
             <section className="flex flex-col gap-1.5 mx-auto" style={maxBoardWidthStyle}>
-              {/* Compact top bar: Variant toggle + player bar */}
-              {!isFullscreen && (
-                <div className="flex items-center justify-between gap-2">
-                  <div className="inline-flex items-center bg-[#1b1815] border border-[#2c2620] p-0.5 rounded-lg">
-                    {(
-                      [
-                        { id: 'mini5', label: 'Mini 5×5' },
-                        { id: 'jumbo18', label: 'Jumbo 18×18' },
-                      ] as Array<{ id: BoardVariant; label: string }>
-                    ).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          if (opt.id !== variant) {
-                            setIsAutoplaying(false);
-                            setVariant(opt.id);
-                            startNewGame({ variant: opt.id });
-                          }
-                        }}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                          variant === opt.id
-                            ? 'bg-[#c89b54] text-[#13110f]'
-                            : 'text-[#9b8e7b] hover:text-[#f2ece2]'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
+              {/* Slim inline bar ABOVE top player clock (zero overlap in fullscreen!) */}
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <div className="inline-flex items-center bg-[#1b1815] border border-[#2c2620] p-0.5 rounded-lg shrink-0">
+                  {(
+                    [
+                      { id: 'mini5', label: 'Mini 5×5' },
+                      { id: 'jumbo16', label: 'Jumbo 16×16' },
+                    ] as Array<{ id: BoardVariant; label: string }>
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        if (opt.id !== variant) {
+                          setIsAutoplaying(false);
+                          setVariant(opt.id);
+                          startNewGame({ variant: opt.id });
+                        }
+                      }}
+                      className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                        variant === opt.id
+                          ? 'bg-[#c89b54] text-[#13110f]'
+                          : 'text-[#9b8e7b] hover:text-[#f2ece2]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {isFullscreen ? (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setDrawerOpen((o) => !o)}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#221e1a] border border-[#3d352c] text-[11px] font-semibold text-[#f2ece2] cursor-pointer"
+                    >
+                      <SlidersHorizontal className="w-3 h-3 text-[#c89b54]" />
+                      <span>Opciones</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={toggleFullscreen}
+                      className="p-1.5 rounded-lg bg-[#1b1815] border border-[#3d352c] text-[#dfd5c5] cursor-pointer"
+                      title="Salir de pantalla completa"
+                    >
+                      <Minimize2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
+                ) : (
                   <span className="text-[10.5px] font-mono text-[#8d806c] truncate">
-                    {variant === 'jumbo18'
+                    {variant === 'jumbo16'
                       ? jumboAvailable
                         ? 'JumboEngine C++ · 2 reyes'
-                        : '18×18 · 2 reyes'
+                        : '16×16 · 2 reyes'
                       : fairyAvailable
                         ? 'Fairy-Stockfish arm64'
                         : '5×5 · Gardner'}
                   </span>
-                </div>
-              )}
+                )}
+              </div>
 
               {/* Top Player Strip */}
               {renderPlayerBar(topColor)}
