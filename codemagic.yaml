@@ -1,0 +1,180 @@
+workflows:
+  build-android-apk:
+    name: Build Android APK (Fairy-Stockfish + JumboEngine arm64-v8a)
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+
+    environment:
+      node: 22
+      java: 21
+      ndk: 26.3.11579264
+
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+        - pattern: master
+          include: true
+          source: true
+
+    scripts:
+      - name: Check Android SDK & NDK
+        script: |
+          set -euo pipefail
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-}"
+
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$SDK_ROOT" ]; then
+            echo "ERROR: ANDROID_SDK_ROOT is not set"
+            exit 1
+          fi
+
+          SDKMANAGER=""
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          elif command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+            "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264" || true
+          fi
+
+          NDK_ROOT="${ANDROID_NDK_HOME:-$SDK_ROOT/ndk/26.3.11579264}"
+          if [ ! -d "$NDK_ROOT" ]; then
+            NDK_ROOT="$(ls -d "$SDK_ROOT"/ndk/* 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          TOOLCHAIN="$(ls -d "$NDK_ROOT"/toolchains/llvm/prebuilt/*/bin | head -n 1)"
+          echo "Using NDK_ROOT=$NDK_ROOT"
+          echo "Using TOOLCHAIN=$TOOLCHAIN"
+
+          echo "NDK_ROOT=$NDK_ROOT" >> "$CM_ENV"
+          echo "TOOLCHAIN=$TOOLCHAIN" >> "$CM_ENV"
+          echo "SDK_ROOT=$SDK_ROOT" >> "$CM_ENV"
+
+      - name: Build latest Fairy-Stockfish (arm64-v8a)
+        script: |
+          set -euo pipefail
+          export PATH="$TOOLCHAIN:$PATH"
+          JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+
+          rm -rf /tmp/Fairy-Stockfish
+          git clone --depth 1 https://github.com/fairy-stockfish/Fairy-Stockfish.git /tmp/Fairy-Stockfish
+          cd /tmp/Fairy-Stockfish/src
+
+          make build \
+            ARCH=armv8 \
+            COMP=clang \
+            CXX=aarch64-linux-android24-clang++ \
+            COMPCXX=aarch64-linux-android24-clang++ \
+            KERNEL=Linux \
+            OS=Android \
+            largeboards=yes \
+            all=yes \
+            EXTRACXXFLAGS="-O3 -DNDEBUG -DNO_PREFETCH" \
+            EXTRALDFLAGS="-static-libstdc++ -pie" \
+            EXE=libfairystockfish.so \
+            -j"$JOBS"
+
+          llvm-strip libfairystockfish.so
+          ls -lh libfairystockfish.so
+          file libfairystockfish.so
+
+      - name: Build native JumboEngine 18x18 (arm64-v8a)
+        script: |
+          set -euo pipefail
+          export PATH="$TOOLCHAIN:$PATH"
+
+          aarch64-linux-android24-clang++ \
+            -O3 -DNDEBUG -std=c++17 -pthread \
+            -static-libstdc++ -pie \
+            android-native/jumbo_engine.cpp \
+            -o /tmp/libjumboengine.so
+
+          llvm-strip /tmp/libjumboengine.so
+          ls -lh /tmp/libjumboengine.so
+          file /tmp/libjumboengine.so
+
+      - name: Install web dependencies & build dist/
+        script: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          npm run build
+
+      - name: Initialize Capacitor Android project
+        script: |
+          set -euo pipefail
+          npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          rm -rf android
+          npx cap add android
+
+          # Bundle Fairy-Stockfish & JumboEngine binaries into jniLibs/arm64-v8a/
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          cp /tmp/Fairy-Stockfish/src/libfairystockfish.so android/app/src/main/jniLibs/arm64-v8a/libfairystockfish.so
+          cp /tmp/libjumboengine.so android/app/src/main/jniLibs/arm64-v8a/libjumboengine.so
+          chmod 755 android/app/src/main/jniLibs/arm64-v8a/*.so
+
+          # Bundle Gardner 5x5 variants.ini into APK assets
+          mkdir -p android/app/src/main/assets
+          cp android-native/variants.ini android/app/src/main/assets/variants.ini
+
+          # Copy Capacitor Java plugins and MainActivity
+          mkdir -p android/app/src/main/java/com/gardner5x5/chess
+          cp android-native/FairyStockfishPlugin.java android/app/src/main/java/com/gardner5x5/chess/FairyStockfishPlugin.java
+          cp android-native/JumboEnginePlugin.java android/app/src/main/java/com/gardner5x5/chess/JumboEnginePlugin.java
+          cp android-native/MainActivity.java android/app/src/main/java/com/gardner5x5/chess/MainActivity.java
+
+          # Configure AndroidManifest.xml and build.gradle for native engine execution on Android 10-15
+          python3 - <<'PY'
+          import pathlib
+
+          manifest_path = pathlib.Path("android/app/src/main/AndroidManifest.xml")
+          manifest = manifest_path.read_text(encoding="utf-8")
+          if "extractNativeLibs" not in manifest:
+              manifest = manifest.replace(
+                  "<application",
+                  '<application android:extractNativeLibs="true"',
+                  1,
+              )
+          manifest_path.write_text(manifest, encoding="utf-8")
+
+          gradle_path = pathlib.Path("android/app/build.gradle")
+          gradle = gradle_path.read_text(encoding="utf-8")
+          if "useLegacyPackaging" not in gradle:
+              snippet = """
+              packagingOptions {
+                  jniLibs {
+                      useLegacyPackaging = true
+                  }
+              }
+              defaultConfig {"""
+              gradle = gradle.replace("defaultConfig {", snippet, 1)
+          if "abiFilters" not in gradle:
+              gradle = gradle.replace(
+                  'versionName "1.0"',
+                  'versionName "1.0"\n        ndk { abiFilters "arm64-v8a" }',
+                  1,
+              )
+          gradle_path.write_text(gradle, encoding="utf-8")
+          PY
+
+          echo "sdk.dir=$SDK_ROOT" > android/local.properties
+          npx cap sync android
+
+      - name: Build Debug APK
+        script: |
+          set -euo pipefail
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../Gardner-5x5-FairyStockfish-arm64.apk
+          ls -lh ../Gardner-5x5-FairyStockfish-arm64.apk
+
+    artifacts:
+      - Gardner-5x5-FairyStockfish-arm64.apk
+      - android/app/build/outputs/apk/debug/app-debug.apk
