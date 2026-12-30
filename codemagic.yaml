@@ -103,13 +103,13 @@ workflows:
       - name: Install web dependencies & build dist/
         script: |
           set -euo pipefail
-          npm install --no-audit --no-fund
+          npm install --legacy-peer-deps --no-audit --no-fund
           npm run build
 
       - name: Initialize Capacitor Android project
         script: |
           set -euo pipefail
-          npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npm install --legacy-peer-deps --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           rm -rf android
           npx cap add android
 
