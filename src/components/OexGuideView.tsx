@@ -3,24 +3,34 @@ import { Check, Copy } from 'lucide-react';
 
 interface OexGuideViewProps {
   onBackToBoard: () => void;
+  fairyAvailable: boolean;
 }
 
-const VARIANTS_INI = `[5x5chess:gardner]
+const VARIANTS_INI = `[gardner5x5_cc:chess]
 maxRank = 5
 maxFile = e
-startFen = rnbqk/ppppp/5/PPPPP/RNBQK w - - 0 1
-# Para activar enroque y doble paso clásico:
-# doubleStep = true
-# castling = true
-# promotionRegionWhite = *5
-# promotionRegionBlack = *1`;
+startFen = rnbqk/ppppp/5/PPPPP/RNBQK w Qq - 0 1
+promotionRegionWhite = *5
+promotionRegionBlack = *1
+doubleStep = true
+doubleStepRegionWhite = *2
+doubleStepRegionBlack = *4
+enPassantRegionWhite = *3
+enPassantRegionBlack = *3
+castling = true
+castlingRank = 1
+castlingKingFile = e
+castlingQueensideFile = c
+castlingRookQueensideFile = a`;
 
 const UCI_COMMANDS = `uci
-setoption name UCI_Variant value 5x5chess
-position startpos
+setoption name VariantPath value variants.ini
+setoption name UCI_Variant value gardner5x5_cc
+setoption name Skill Level value 20
+position fen rnbqk/ppppp/5/PPPPP/RNBQK w Qq - 0 1
 go movetime 1000`;
 
-export const OexGuideView: React.FC<OexGuideViewProps> = ({ onBackToBoard }) => {
+export const OexGuideView: React.FC<OexGuideViewProps> = ({ onBackToBoard, fairyAvailable }) => {
   const [copiedKey, setCopiedKey] = useState<'ini' | 'uci' | null>(null);
 
   const handleCopy = (key: 'ini' | 'uci', text: string) => {
@@ -34,17 +44,22 @@ export const OexGuideView: React.FC<OexGuideViewProps> = ({ onBackToBoard }) => 
     <div className="max-w-[1040px] mx-auto px-4 sm:px-6 py-10 space-y-10">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#2c2620] pb-6">
         <div className="space-y-2 max-w-2xl">
-          <p className="text-xs font-mono text-[#c89b54]">Investigación técnica · Android OEX y variantes</p>
+          <p className="text-xs font-mono text-[#c89b54]">
+            {fairyAvailable
+              ? 'Fairy-Stockfish arm64-v8a activo en este APK'
+              : 'Listo para compilar APK con Fairy-Stockfish arm64-v8a'}
+          </p>
           <h1
             className="text-3xl sm:text-4xl font-semibold text-[#f2ece2] tracking-tight"
             style={{ fontFamily: 'var(--font-display)', textWrap: 'balance' }}
           >
-            ¿Qué motor OEX puede jugar 5×5?
+            Fairy-Stockfish en APK y motores OEX
           </h1>
           <p className="text-[15px] text-[#b8ab96] leading-relaxed">
-            Resumen claro tras revisar el soporte real de los motores Android OEX (Open Exchange
-            Protocol) y motores de variantes frente a{' '}
-            <span className="text-[#f2ece2]">Gardner Minichess (5×5)</span>.
+            Este proyecto ya incluye todo lo necesario para compilar automáticamente un{' '}
+            <strong className="text-[#f2ece2]">APK Android arm64-v8a</strong> con la última versión de{' '}
+            <strong className="text-[#f2ece2]">Fairy-Stockfish</strong> integrada dentro de la app,
+            sin depender de apps OEX externas.
           </p>
         </div>
         <button
@@ -56,22 +71,26 @@ export const OexGuideView: React.FC<OexGuideViewProps> = ({ onBackToBoard }) => 
         </button>
       </div>
 
-      {/* Key takeaway */}
+      {/* APK pipeline overview */}
       <div className="bg-[#1b1815] border border-[#2c2620] rounded-xl p-6 space-y-3">
-        <h2 className="text-lg font-semibold text-[#f2ece2]">Conclusión principal</h2>
-        <p className="text-sm text-[#dfd5c5] leading-relaxed">
-          Los motores OEX clásicos de Play Store (<strong>Stockfish OEX</strong>, <strong>Komodo</strong>,{' '}
-          <strong>CuckooChess</strong>, etc.) solo admiten tableros de <strong>8×8</strong>, y además la
-          mayoría de interfaces Android OEX (como <em>DroidFish</em>, <em>Chessis</em> o{' '}
-          <em>Analyze This</em>) tienen fijo un tablero de 8×8 y no pueden dibujar ni enviar jugadas de
-          5×5.
-        </p>
-        <p className="text-sm text-[#b8ab96] leading-relaxed">
-          El mejor motor de código abierto capaz de jugar esta variante exactamente es{' '}
-          <strong className="text-[#f2ece2]">Fairy-Stockfish</strong> (derivado de Stockfish), usando el
-          protocolo UCI con <span className="font-mono text-[#dfd5c5]">UCI_Variant</span> y un archivo{' '}
-          <span className="font-mono text-[#dfd5c5]">variants.ini</span>.
-        </p>
+        <h2 className="text-lg font-semibold text-[#f2ece2]">Cómo compilar tu APK en GitHub</h2>
+        <ol className="list-decimal list-inside text-sm text-[#dfd5c5] space-y-2 leading-relaxed">
+          <li>Sube este repositorio a GitHub.</li>
+          <li>
+            En la pestaña <strong>Actions</strong> se ejecutará automáticamente el flujo{' '}
+            <span className="font-mono text-[#d9b06b]">Build Android APK (Fairy-Stockfish arm64-v8a)</span>.
+          </li>
+          <li>
+            El servidor compila la última versión de <strong>Fairy-Stockfish</strong> con Android NDK
+            para <span className="font-mono">arm64-v8a</span>, empaqueta{' '}
+            <span className="font-mono">variants.ini</span> y el plugin nativo Capacitor, y genera el
+            archivo <span className="font-mono">Gardner-5x5-FairyStockfish-arm64.apk</span>.
+          </li>
+          <li>
+            Descarga el artefacto del APK, instálalo en tu móvil Android y la app detectará
+            automáticamente Fairy-Stockfish nativo.
+          </li>
+        </ol>
       </div>
 
       {/* Comparison table */}
@@ -89,11 +108,15 @@ export const OexGuideView: React.FC<OexGuideViewProps> = ({ onBackToBoard }) => 
             </thead>
             <tbody className="divide-y divide-[#26211c]">
               <tr className="bg-[#161310]">
-                <td className="py-3.5 px-4 font-semibold text-[#f2ece2]">Fairy-Stockfish</td>
-                <td className="py-3.5 px-4 text-[#8fb892] font-medium">Sí (nativo)</td>
-                <td className="py-3.5 px-4 text-[#b8ab96]">Limitado (vía UCI/APK)</td>
+                <td className="py-3.5 px-4 font-semibold text-[#f2ece2]">
+                  Fairy-Stockfish (arm64 nativo)
+                </td>
+                <td className="py-3.5 px-4 text-[#8fb892] font-medium">Sí (integrado aquí)</td>
+                <td className="py-3.5 px-4 text-[#b8ab96]">Embebido vía UCI</td>
                 <td className="py-3.5 px-4 text-[#b8ab96]">
-                  Motor líder para variantes; define 5×5 Gardner con <span className="font-mono text-[#dfd5c5]">variants.ini</span>. Disponible también en WebAssembly.
+                  Compilado desde la rama oficial más reciente; usa{' '}
+                  <span className="font-mono text-[#dfd5c5]">variants.ini</span> para respetar tus
+                  reglas exactas.
                 </td>
               </tr>
               <tr className="bg-[#13110f]">
@@ -105,27 +128,19 @@ export const OexGuideView: React.FC<OexGuideViewProps> = ({ onBackToBoard }) => 
                 </td>
               </tr>
               <tr className="bg-[#161310]">
-                <td className="py-3.5 px-4 font-semibold text-[#f2ece2]">PyChess (pychess.org)</td>
-                <td className="py-3.5 px-4 text-[#8fb892] font-medium">Sí (web)</td>
-                <td className="py-3.5 px-4 text-[#b8ab96]">Web / móvil</td>
-                <td className="py-3.5 px-4 text-[#b8ab96]">
-                  Interfaz abierta dedicada a variantes que sí muestra tableros no 8×8 con Fairy-Stockfish.
-                </td>
-              </tr>
-              <tr className="bg-[#13110f]">
                 <td className="py-3.5 px-4 font-semibold text-[#f2ece2]">Stockfish OEX estándar</td>
                 <td className="py-3.5 px-4 text-[#d67a72] font-medium">No</td>
                 <td className="py-3.5 px-4 text-[#dfd5c5]">Sí</td>
                 <td className="py-3.5 px-4 text-[#b8ab96]">
-                  Solo ajedrez ortodoxo 8×8. Incompatible con posiciones de 5 columnas o 5 filas.
+                  Solo ajedrez ortodoxo 8×8. Incompatible con tableros 5×5.
                 </td>
               </tr>
-              <tr className="bg-[#161310]">
+              <tr className="bg-[#13110f]">
                 <td className="py-3.5 px-4 font-semibold text-[#f2ece2]">DroidFish / Chessis</td>
                 <td className="py-3.5 px-4 text-[#d67a72] font-medium">No (solo 8×8)</td>
                 <td className="py-3.5 px-4 text-[#dfd5c5]">Sí (GUI)</td>
                 <td className="py-3.5 px-4 text-[#b8ab96]">
-                  Aunque acepten motores OEX/UCI externos, la interfaz gráfica solo renderiza tableros 8×8.
+                  Sus tableros gráficos solo dibujan 8×8 aunque detecten motores OEX externos.
                 </td>
               </tr>
             </tbody>
@@ -137,7 +152,9 @@ export const OexGuideView: React.FC<OexGuideViewProps> = ({ onBackToBoard }) => 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="bg-[#1b1815] border border-[#2c2620] rounded-xl p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-[#f2ece2]">Configuración variants.ini (Fairy-Stockfish)</h3>
+            <h3 className="text-sm font-semibold text-[#f2ece2]">
+              Regla exacta en variants.ini
+            </h3>
             <button
               type="button"
               onClick={() => handleCopy('ini', VARIANTS_INI)}
@@ -154,7 +171,7 @@ export const OexGuideView: React.FC<OexGuideViewProps> = ({ onBackToBoard }) => 
 
         <div className="bg-[#1b1815] border border-[#2c2620] rounded-xl p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-[#f2ece2]">Comandos UCI para iniciar el motor</h3>
+            <h3 className="text-sm font-semibold text-[#f2ece2]">Comandos UCI que usa el plugin</h3>
             <button
               type="button"
               onClick={() => handleCopy('uci', UCI_COMMANDS)}
@@ -168,20 +185,11 @@ export const OexGuideView: React.FC<OexGuideViewProps> = ({ onBackToBoard }) => 
             {UCI_COMMANDS}
           </pre>
           <p className="text-xs text-[#b8ab96] leading-relaxed">
-            Dato extra: investigadores resolvieron débilmente Gardner 5×5 usando motores derivados de
-            Stockfish adaptados a 25 casillas, confirmando tablas con juego óptimo.
+            En <span className="font-mono text-[#dfd5c5]">android-native/variants.ini</span> van
+            incluidas las 4 combinaciones (con/sin enroque y con/sin doble paso) para que los
+            controles de la app coincidan siempre con el motor.
           </p>
         </div>
-      </div>
-
-      {/* Note about this app's built-in engine */}
-      <div className="border-t border-[#2c2620] pt-6 text-sm text-[#b8ab96] leading-relaxed">
-        <p>
-          Mientras tanto, esta aplicación incluye un <strong className="text-[#f2ece2]">motor 5×5 nativo en Web Worker</strong>{' '}
-          (búsqueda Negamax alfa-beta, tabla de transposiciones, quiescencia, killer moves y tablas de
-          posición propias para 5×5) que funciona directo en el navegador sin descargas, permitiendo
-          partidas Humano vs Motor y Motor vs Motor con control de tiempo real.
-        </p>
       </div>
     </div>
   );

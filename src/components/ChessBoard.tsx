@@ -1,23 +1,32 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { getCheckedJumboKings } from '../chess/jumbo';
 import { findKing, isInCheck } from '../chess/rules';
 import {
   BOARD_SIZE,
+  BoardThemeId,
+  BoardVariant,
   Color,
   FILES,
+  JUMBO_FILES,
+  JUMBO_RANKS,
+  JUMBO_SIZE,
   Move,
   PIECE_SPANISH_NAME,
+  PieceSetId,
   Position,
   RANKS,
 } from '../chess/types';
 import { ChessPiece } from './ChessPiece';
 
 interface ChessBoardProps {
+  variant?: BoardVariant;
   position: Position;
   flipped: boolean;
   interactive: boolean;
   legalMoves: Move[];
   selectedSquare: number | null;
   lastMove: Move | null;
+  suggestedMove?: { from: number; to: number } | null;
   evalCp: number;
   isMate: boolean;
   mateIn: number | null;
@@ -27,15 +36,20 @@ interface ChessBoardProps {
   onChoosePromotion: (move: Move) => void;
   onCancelPromotion: () => void;
   showEvalBar?: boolean;
+  boardTheme?: BoardThemeId;
+  pieceSet?: PieceSetId;
+  frameClassName?: string;
 }
 
 export const ChessBoard: React.FC<ChessBoardProps> = ({
+  variant = 'mini5',
   position,
   flipped,
   interactive,
   legalMoves,
   selectedSquare,
   lastMove,
+  suggestedMove = null,
   evalCp,
   isMate,
   mateIn,
@@ -45,19 +59,32 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   onChoosePromotion,
   onCancelPromotion,
   showEvalBar = true,
+  boardTheme = 'clasica',
+  pieceSet = 'clasico',
 }) => {
+  const isJumbo = variant === 'jumbo18';
+  const size = isJumbo ? JUMBO_SIZE : BOARD_SIZE;
+  const files = isJumbo ? JUMBO_FILES : FILES;
+  const ranks = isJumbo ? JUMBO_RANKS : RANKS;
+
   const boardRef = useRef<HTMLDivElement>(null);
   const [draggingFrom, setDraggingFrom] = useState<number | null>(null);
   const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
   const [hoverSq, setHoverSq] = useState<number | null>(null);
 
-  const checkKingSq = useMemo(() => {
+  const checkedKingSquares = useMemo(() => {
+    const set = new Set<number>();
     const color: Color = position.turn;
-    if (isInCheck(position.board, color)) {
-      return findKing(position.board, color);
+    if (isJumbo) {
+      for (const sq of getCheckedJumboKings(position.board, color)) {
+        set.add(sq);
+      }
+    } else if (isInCheck(position.board, color)) {
+      const kSq = findKing(position.board, color);
+      if (kSq >= 0) set.add(kSq);
     }
-    return -1;
-  }, [position]);
+    return set;
+  }, [position, isJumbo]);
 
   const targetMovesBySq = useMemo(() => {
     const map = new Map<number, Move[]>();
@@ -97,11 +124,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     const x = clientX - rect.left;
     const y = clientY - rect.top;
     if (x < 0 || y < 0 || x >= rect.width || y >= rect.height) return null;
-    const visCol = Math.min(BOARD_SIZE - 1, Math.floor((x / rect.width) * BOARD_SIZE));
-    const visRow = Math.min(BOARD_SIZE - 1, Math.floor((y / rect.height) * BOARD_SIZE));
-    const row = flipped ? BOARD_SIZE - 1 - visRow : visRow;
-    const col = flipped ? BOARD_SIZE - 1 - visCol : visCol;
-    return row * BOARD_SIZE + col;
+    const visCol = Math.min(size - 1, Math.floor((x / rect.width) * size));
+    const visRow = Math.min(size - 1, Math.floor((y / rect.height) * size));
+    const row = flipped ? size - 1 - visRow : visRow;
+    const col = flipped ? size - 1 - visCol : visCol;
+    return row * size + col;
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>, sq: number) => {
@@ -138,10 +165,60 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     }
   };
 
-  const visRows = flipped ? [4, 3, 2, 1, 0] : [0, 1, 2, 3, 4];
-  const visCols = flipped ? [4, 3, 2, 1, 0] : [0, 1, 2, 3, 4];
+  const visRows = useMemo(
+    () => Array.from({ length: size }, (_, i) => (flipped ? size - 1 - i : i)),
+    [size, flipped],
+  );
+  const visCols = visRows;
 
   const whiteAdvantage = isMate && mateIn !== null ? mateIn > 0 : evalCp >= 0;
+
+  const sqCenter = (sq: number) => {
+    const r = Math.floor(sq / size);
+    const c = sq % size;
+    const visR = flipped ? size - 1 - r : r;
+    const visC = flipped ? size - 1 - c : c;
+    return { x: visC + 0.5, y: visR + 0.5 };
+  };
+
+  const renderArrow = (
+    fromSq: number,
+    toSq: number,
+    color: string,
+    markerId: string,
+    strokeRatio: number,
+    opacity: number,
+  ) => {
+    if (fromSq < 0 || toSq < 0 || fromSq === toSq || fromSq >= size * size || toSq >= size * size) {
+      return null;
+    }
+    const a = sqCenter(fromSq);
+    const b = sqCenter(toSq);
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.01) return null;
+    const ux = dx / len;
+    const uy = dy / len;
+    const tipPull = isJumbo ? 0.28 : 0.24;
+    const x2 = b.x - ux * tipPull;
+    const y2 = b.y - uy * tipPull;
+    return (
+      <g opacity={opacity}>
+        <circle cx={a.x} cy={a.y} r={strokeRatio * 1.15} fill={color} />
+        <line
+          x1={a.x}
+          y1={a.y}
+          x2={x2}
+          y2={y2}
+          stroke={color}
+          strokeWidth={strokeRatio}
+          strokeLinecap="round"
+          markerEnd={`url(#${markerId})`}
+        />
+      </g>
+    );
+  };
 
   return (
     <div className="flex items-stretch gap-3 w-full select-none">
@@ -182,11 +259,19 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         </div>
       )}
 
-      {/* Wooden Board Frame */}
-      <div className="relative flex-1 aspect-square board-frame rounded-xl p-2.5 sm:p-3.5">
+      {/* Board Frame */}
+      <div
+        className={`relative flex-1 aspect-square board-frame-${boardTheme} rounded-xl ${
+          isJumbo ? 'p-1.5 sm:p-2.5' : 'p-2.5 sm:p-3.5'
+        } transition-colors duration-300`}
+      >
         <div
           ref={boardRef}
-          className="relative w-full h-full grid grid-cols-5 grid-rows-5 rounded-[6px] overflow-hidden ring-1 ring-black/60 touch-none"
+          className={`relative w-full h-full grid rounded-[6px] overflow-hidden ring-1 ring-black/60 touch-none board-theme-${boardTheme}`}
+          style={{
+            gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))`,
+            gridTemplateRows: `repeat(${size}, minmax(0, 1fr))`,
+          }}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={() => {
@@ -197,13 +282,13 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         >
           {visRows.map((row, vRowIdx) =>
             visCols.map((col, vColIdx) => {
-              const sq = row * BOARD_SIZE + col;
+              const sq = row * size + col;
               const isLight = (row + col) % 2 === 0;
               const piece = position.board[sq];
               const isSelected = selectedSquare === sq;
               const isLastFrom = lastMove?.from === sq;
               const isLastTo = lastMove?.to === sq;
-              const isCheckSq = sq === checkKingSq;
+              const isCheckSq = checkedKingSquares.has(sq);
               const targetMoves = targetMovesBySq.get(sq);
               const isLegalTarget = Boolean(targetMoves && targetMoves.length > 0);
               const isCaptureTarget =
@@ -213,7 +298,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
               const pieceName = piece !== 0 ? PIECE_SPANISH_NAME[Math.abs(piece)] : '';
               const pieceColorLabel = piece > 0 ? 'blanca' : 'negra';
-              const coordLabel = `${FILES[col]}${RANKS[row]}`;
+              const coordLabel = `${files[col]}${ranks[row]}`;
 
               return (
                 <div
@@ -233,7 +318,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     }
                   }}
                   className={`relative flex items-center justify-center transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#c89b54] ${
-                    isLight ? 'board-square-light' : 'board-square-dark'
+                    isLight ? 'sq-light' : 'sq-dark'
                   } ${isCheckSq ? 'square-in-check' : ''} ${
                     interactive ? 'cursor-pointer' : 'cursor-default'
                   }`}
@@ -244,8 +329,26 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       className="absolute inset-0 pointer-events-none"
                       style={{
                         backgroundColor: isLastTo
-                          ? 'rgba(200, 155, 84, 0.42)'
-                          : 'rgba(200, 155, 84, 0.24)',
+                          ? 'rgba(217, 165, 72, 0.52)'
+                          : 'rgba(217, 165, 72, 0.30)',
+                        boxShadow: isLastTo
+                          ? isJumbo
+                            ? 'inset 0 0 0 1.5px rgba(255, 224, 150, 0.85)'
+                            : 'inset 0 0 0 2.5px rgba(255, 224, 150, 0.85)'
+                          : undefined,
+                      }}
+                    />
+                  )}
+
+                  {/* Suggested target ring */}
+                  {suggestedMove && suggestedMove.to === sq && (
+                    <div
+                      className="absolute inset-0 pointer-events-none"
+                      style={{
+                        boxShadow: isJumbo
+                          ? 'inset 0 0 0 1.5px rgba(52, 211, 153, 0.92)'
+                          : 'inset 0 0 0 3px rgba(52, 211, 153, 0.92)',
+                        backgroundColor: 'rgba(16, 185, 129, 0.22)',
                       }}
                     />
                   )}
@@ -269,53 +372,145 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   {/* Rank coordinate (left edge) */}
                   {vColIdx === 0 && (
                     <span
-                      className={`absolute top-1 left-1.5 text-[10px] sm:text-[11px] font-mono font-semibold leading-none pointer-events-none ${
-                        isLight ? 'text-[#6e4d33]' : 'text-[#e9d9be]/85'
+                      className={`absolute ${
+                        isJumbo
+                          ? 'top-[1px] left-[2px] text-[7px] sm:text-[8px]'
+                          : 'top-1 left-1.5 text-[10px] sm:text-[11px]'
+                      } font-mono font-semibold leading-none pointer-events-none ${
+                        boardTheme === 'clara'
+                          ? isLight
+                            ? 'text-[#6c6457]'
+                            : 'text-[#f8f5ef]'
+                          : boardTheme === 'oscura'
+                            ? isLight
+                              ? 'text-[#22201e]'
+                              : 'text-[#cfc9be]'
+                            : isLight
+                              ? 'text-[#6e4d33]'
+                              : 'text-[#e9d9be]/85'
                       }`}
                     >
-                      {RANKS[row]}
+                      {ranks[row]}
                     </span>
                   )}
 
                   {/* File coordinate (bottom edge) */}
-                  {vRowIdx === BOARD_SIZE - 1 && (
+                  {vRowIdx === size - 1 && (
                     <span
-                      className={`absolute bottom-1 right-1.5 text-[10px] sm:text-[11px] font-mono font-semibold leading-none pointer-events-none ${
-                        isLight ? 'text-[#6e4d33]' : 'text-[#e9d9be]/85'
+                      className={`absolute ${
+                        isJumbo
+                          ? 'bottom-[1px] right-[2px] text-[7px] sm:text-[8px]'
+                          : 'bottom-1 right-1.5 text-[10px] sm:text-[11px]'
+                      } font-mono font-semibold leading-none pointer-events-none ${
+                        boardTheme === 'clara'
+                          ? isLight
+                            ? 'text-[#6c6457]'
+                            : 'text-[#f8f5ef]'
+                          : boardTheme === 'oscura'
+                            ? isLight
+                              ? 'text-[#22201e]'
+                              : 'text-[#cfc9be]'
+                            : isLight
+                              ? 'text-[#6e4d33]'
+                              : 'text-[#e9d9be]/85'
                       }`}
                     >
-                      {FILES[col]}
+                      {files[col]}
                     </span>
                   )}
 
                   {/* Piece */}
                   {piece !== 0 && !isBeingDragged && (
                     <div
-                      className={`relative z-10 w-[82%] h-[82%] flex items-center justify-center pointer-events-none ${
+                      className={`relative z-10 ${
+                        isJumbo ? 'w-[92%] h-[92%]' : 'w-[82%] h-[82%]'
+                      } flex items-center justify-center pointer-events-none ${
                         isLastTo ? 'animate-piece-settle' : ''
                       }`}
                     >
-                      <ChessPiece code={piece} className="w-full h-full" />
+                      <ChessPiece code={piece} pieceSet={pieceSet} className="w-full h-full" />
                     </div>
                   )}
 
                   {/* Subtle ghost piece on origin while dragging */}
                   {piece !== 0 && isBeingDragged && (
-                    <div className="relative z-10 w-[78%] h-[78%] opacity-25 pointer-events-none">
-                      <ChessPiece code={piece} className="w-full h-full" />
+                    <div
+                      className={`relative z-10 ${
+                        isJumbo ? 'w-[88%] h-[88%]' : 'w-[78%] h-[78%]'
+                      } opacity-25 pointer-events-none`}
+                    >
+                      <ChessPiece code={piece} pieceSet={pieceSet} className="w-full h-full" />
                     </div>
                   )}
 
                   {/* Legal move indicator */}
                   {isLegalTarget && !isCaptureTarget && (
-                    <div className="absolute z-20 w-[26%] h-[26%] rounded-full bg-[#1b1815]/32 ring-1 ring-white/20 pointer-events-none" />
+                    <div
+                      className={`absolute z-20 ${
+                        isJumbo ? 'w-[30%] h-[30%]' : 'w-[26%] h-[26%]'
+                      } rounded-full bg-[#1b1815]/38 ring-1 ring-white/20 pointer-events-none`}
+                    />
                   )}
                   {isLegalTarget && isCaptureTarget && (
-                    <div className="absolute z-20 inset-[7%] rounded-full border-[5px] sm:border-[6px] border-[#1b1815]/34 pointer-events-none" />
+                    <div
+                      className={`absolute z-20 inset-[7%] rounded-full ${
+                        isJumbo ? 'border-[2.5px] sm:border-[3px]' : 'border-[5px] sm:border-[6px]'
+                      } border-[#1b1815]/42 pointer-events-none`}
+                    />
                   )}
                 </div>
               );
             }),
+          )}
+
+          {/* SVG Arrow Overlay: Last Move (amber) & Suggested Move (emerald) */}
+          {(lastMove || suggestedMove) && (
+            <svg
+              viewBox={`0 0 ${size} ${size}`}
+              className="absolute inset-0 w-full h-full pointer-events-none z-25"
+              aria-hidden="true"
+            >
+              <defs>
+                <marker
+                  id="arrow-last-move"
+                  markerWidth="3.6"
+                  markerHeight="3.6"
+                  refX="1.8"
+                  refY="1.8"
+                  orient="auto"
+                >
+                  <path d="M0,0.3 L3.3,1.8 L0,3.3 Z" fill="#f0b651" />
+                </marker>
+                <marker
+                  id="arrow-suggested"
+                  markerWidth="3.6"
+                  markerHeight="3.6"
+                  refX="1.8"
+                  refY="1.8"
+                  orient="auto"
+                >
+                  <path d="M0,0.3 L3.3,1.8 L0,3.3 Z" fill="#34d399" />
+                </marker>
+              </defs>
+              {lastMove &&
+                renderArrow(
+                  lastMove.from,
+                  lastMove.to,
+                  '#f0b651',
+                  'arrow-last-move',
+                  isJumbo ? 0.16 : 0.13,
+                  0.78,
+                )}
+              {suggestedMove &&
+                renderArrow(
+                  suggestedMove.from,
+                  suggestedMove.to,
+                  '#34d399',
+                  'arrow-suggested',
+                  isJumbo ? 0.21 : 0.16,
+                  0.92,
+                )}
+            </svg>
           )}
 
           {/* Promotion Picker Overlay */}
@@ -340,7 +535,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       className="flex flex-col items-center justify-center gap-1 p-2 rounded-lg bg-[#26211c] hover:bg-[#352d25] border border-[#3d352c] hover:border-[#c89b54] transition-colors cursor-pointer"
                     >
                       <div className="w-11 h-11">
-                        <ChessPiece code={m.promotion!} />
+                        <ChessPiece code={m.promotion!} pieceSet={pieceSet} />
                       </div>
                       <span className="text-[11px] text-[#dfd5c5] whitespace-nowrap">
                         {PIECE_SPANISH_NAME[Math.abs(m.promotion!)]}
@@ -363,10 +558,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         {/* Floating dragged piece */}
         {draggingFrom !== null && dragPos && (
           <div
-            className="fixed z-50 pointer-events-none w-16 h-16 sm:w-20 sm:h-20 -translate-x-1/2 -translate-y-1/2"
+            className={`fixed z-50 pointer-events-none ${
+              isJumbo ? 'w-10 h-10 sm:w-12 sm:h-12' : 'w-16 h-16 sm:w-20 sm:h-20'
+            } -translate-x-1/2 -translate-y-1/2`}
             style={{ left: dragPos.x, top: dragPos.y }}
           >
-            <ChessPiece code={position.board[draggingFrom]} />
+            <ChessPiece code={position.board[draggingFrom]} pieceSet={pieceSet} />
           </div>
         )}
       </div>

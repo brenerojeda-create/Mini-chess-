@@ -1,14 +1,32 @@
 import React from 'react';
+import { createJumboInitialPosition, JUMBO_INITIAL_FEN } from '../chess/jumbo';
 import { createInitialPosition } from '../chess/rules';
-import { BOARD_SIZE, FILES, RANKS } from '../chess/types';
+import {
+  BOARD_SIZE,
+  BoardThemeId,
+  FILES,
+  JUMBO_FILES,
+  JUMBO_RANKS,
+  JUMBO_SIZE,
+  JUMBO_SQUARES,
+  PieceSetId,
+  RANKS,
+} from '../chess/types';
 import { ChessPiece } from './ChessPiece';
 
 interface RulesViewProps {
   onBackToBoard: () => void;
+  boardTheme?: BoardThemeId;
+  pieceSet?: PieceSetId;
 }
 
-export const RulesView: React.FC<RulesViewProps> = ({ onBackToBoard }) => {
+export const RulesView: React.FC<RulesViewProps> = ({
+  onBackToBoard,
+  boardTheme = 'clasica',
+  pieceSet = 'clasico',
+}) => {
   const initialPos = createInitialPosition();
+  const jumboInit = createJumboInitialPosition();
 
   return (
     <div className="max-w-[1040px] mx-auto px-4 sm:px-6 py-10 space-y-10">
@@ -39,8 +57,8 @@ export const RulesView: React.FC<RulesViewProps> = ({ onBackToBoard }) => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Mini starting diagram */}
         <div className="lg:col-span-5 space-y-3">
-          <div className="board-frame rounded-xl p-3 max-w-[340px] mx-auto lg:mx-0">
-            <div className="grid grid-cols-5 grid-rows-5 aspect-square rounded-[5px] overflow-hidden ring-1 ring-black/60">
+          <div className={`board-frame-${boardTheme} rounded-xl p-3 max-w-[340px] mx-auto lg:mx-0`}>
+            <div className={`grid grid-cols-5 grid-rows-5 aspect-square rounded-[5px] overflow-hidden ring-1 ring-black/60 board-theme-${boardTheme}`}>
               {Array.from({ length: 25 }).map((_, sq) => {
                 const r = Math.floor(sq / BOARD_SIZE);
                 const c = sq % BOARD_SIZE;
@@ -50,7 +68,7 @@ export const RulesView: React.FC<RulesViewProps> = ({ onBackToBoard }) => {
                   <div
                     key={sq}
                     className={`relative flex items-center justify-center ${
-                      isLight ? 'board-square-light' : 'board-square-dark'
+                      isLight ? 'sq-light' : 'sq-dark'
                     }`}
                   >
                     {c === 0 && (
@@ -73,7 +91,7 @@ export const RulesView: React.FC<RulesViewProps> = ({ onBackToBoard }) => {
                     )}
                     {piece !== 0 && (
                       <div className="w-[82%] h-[82%]">
-                        <ChessPiece code={piece} />
+                        <ChessPiece code={piece} pieceSet={pieceSet} />
                       </div>
                     )}
                   </div>
@@ -145,6 +163,116 @@ export const RulesView: React.FC<RulesViewProps> = ({ onBackToBoard }) => {
               tablas por acuerdo. Si se agota el reloj, gana el rival salvo que no tenga material
               suficiente para dar mate.
             </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Jumbo 18x18 section */}
+      <div className="border-t border-[#2c2620] pt-10 space-y-6">
+        <div className="space-y-2 max-w-2xl">
+          <p className="text-xs font-mono text-[#c89b54]">Variante expandida de doble ejército</p>
+          <h2
+            className="text-2xl sm:text-3xl font-semibold text-[#f2ece2] tracking-tight"
+            style={{ fontFamily: 'var(--font-display)', textWrap: 'balance' }}
+          >
+            Reglas de Jumbo 18×18
+          </h2>
+          <p className="text-[15px] text-[#b8ab96] leading-relaxed">
+            Cada bando comanda 4 torres, 4 alfiles (2 claros y 2 oscuros), 4 caballos, 2 reinas,
+            2 reyes reales y 16 peones en un tablero de 324 casillas.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div className="lg:col-span-6 space-y-3">
+            <div className={`board-frame-${boardTheme} rounded-xl p-2.5 max-w-[440px] mx-auto lg:mx-0`}>
+              <div
+                className={`grid aspect-square rounded-[5px] overflow-hidden ring-1 ring-black/60 board-theme-${boardTheme}`}
+                style={{
+                  gridTemplateColumns: `repeat(${JUMBO_SIZE}, minmax(0, 1fr))`,
+                  gridTemplateRows: `repeat(${JUMBO_SIZE}, minmax(0, 1fr))`,
+                }}
+              >
+                {Array.from({ length: JUMBO_SQUARES }).map((_, sq) => {
+                  const r = Math.floor(sq / JUMBO_SIZE);
+                  const c = sq % JUMBO_SIZE;
+                  const isLight = (r + c) % 2 === 0;
+                  const piece = jumboInit.board[sq];
+                  return (
+                    <div
+                      key={sq}
+                      className={`relative flex items-center justify-center ${
+                        isLight ? 'sq-light' : 'sq-dark'
+                      }`}
+                    >
+                      {c === 0 && (r === 0 || r === 17) && (
+                        <span
+                          className={`absolute top-0 left-0.5 text-[6px] font-mono leading-none ${
+                            isLight ? 'text-[#6e4d33]' : 'text-[#e9d9be]/80'
+                          }`}
+                        >
+                          {JUMBO_RANKS[r]}
+                        </span>
+                      )}
+                      {r === 17 && (c === 0 || c === 17) && (
+                        <span
+                          className={`absolute bottom-0 right-0.5 text-[6px] font-mono leading-none ${
+                            isLight ? 'text-[#6e4d33]' : 'text-[#e9d9be]/80'
+                          }`}
+                        >
+                          {JUMBO_FILES[c]}
+                        </span>
+                      )}
+                      {piece !== 0 && (
+                        <div className="w-[92%] h-[92%]">
+                          <ChessPiece code={piece} pieceSet={pieceSet} />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <p className="text-[11px] font-mono text-[#dfd5c5] break-all max-w-[440px]">
+              {JUMBO_INITIAL_FEN}
+            </p>
+          </div>
+
+          <div className="lg:col-span-6 divide-y divide-[#2c2620]">
+            <div className="pb-4 space-y-1.5">
+              <h3 className="text-base font-semibold text-[#f2ece2]">01. Dos reyes reales</h3>
+              <p className="text-sm text-[#b8ab96] leading-relaxed">
+                Ninguno de los dos reyes puede ser capturado ni quedar en jaque al terminar tu jugada.
+                Si cualquiera de tus dos reyes está atacado, debes defenderlo (moverlo, bloquear o
+                capturar al atacante) sin dejar expuesto al otro rey.
+              </p>
+            </div>
+            <div className="py-4 space-y-1.5">
+              <h3 className="text-base font-semibold text-[#f2ece2]">02. Jaque mate sin capturar reyes</h3>
+              <p className="text-sm text-[#b8ab96] leading-relaxed">
+                Hay jaque mate cuando al menos uno de tus dos reyes está en jaque y no existe ninguna
+                jugada legal que deje a ambos reyes a salvo. Si ambos reyes están en jaque a la vez,
+                la notación marca doble jaque (<span className="font-mono text-[#f2ece2]">++</span>).
+              </p>
+            </div>
+            <div className="py-4 space-y-1.5">
+              <h3 className="text-base font-semibold text-[#f2ece2]">03. Enroque en ambos flancos</h3>
+              <p className="text-sm text-[#b8ab96] leading-relaxed">
+                El rey izquierdo (<span className="font-mono text-[#f2ece2]">f</span>) enroca con la
+                torre en <span className="font-mono text-[#f2ece2]">b</span> (rey→<span className="font-mono text-[#dfd5c5]">d</span>,
+                torre→<span className="font-mono text-[#dfd5c5]">e</span>), y el rey derecho (<span className="font-mono text-[#f2ece2]">m</span>)
+                con la torre en <span className="font-mono text-[#f2ece2]">q</span> (rey→<span className="font-mono text-[#dfd5c5]">o</span>,
+                torre→<span className="font-mono text-[#dfd5c5]">n</span>).
+              </p>
+            </div>
+            <div className="pt-4 space-y-1.5">
+              <h3 className="text-base font-semibold text-[#f2ece2]">04. Motor de cálculo</h3>
+              <p className="text-sm text-[#b8ab96] leading-relaxed">
+                Fairy-Stockfish usa bitboards de 128 bits y admite hasta 12×10 casillas. Por eso en
+                Jumbo 18×18 juega nuestro motor nativo 18×18 integrado, mientras que Mini 5×5 sigue
+                soportando Fairy-Stockfish arm64 en el APK.
+              </p>
+            </div>
           </div>
         </div>
       </div>

@@ -1,10 +1,12 @@
 import React from 'react';
+import { PieceSetId } from '../chess/types';
 import { ChessPiece } from './ChessPiece';
 
 interface PlayerBarProps {
   label: string;
   roleDetail: string;
   color: 'w' | 'b';
+  pieceSet?: PieceSetId;
   isActive: boolean;
   isThinking: boolean;
   capturedPieces: number[];
@@ -33,6 +35,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   label,
   roleDetail,
   color,
+  pieceSet = 'clasico',
   isActive,
   isThinking,
   capturedPieces,
@@ -57,7 +60,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           } ${isActive || isWinner ? 'ring-2 ring-[#c89b54]' : ''}`}
         >
           <div className="w-7 h-7">
-            <ChessPiece code={color === 'w' ? 6 : -6} />
+            <ChessPiece code={color === 'w' ? 6 : -6} pieceSet={pieceSet} />
           </div>
         </div>
 
@@ -95,7 +98,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             <div className="flex items-center -space-x-1">
               {capturedPieces.map((code, idx) => (
                 <div key={`${code}-${idx}`} className="w-4 h-4 opacity-90">
-                  <ChessPiece code={code} />
+                  <ChessPiece code={code} pieceSet={pieceSet} />
                 </div>
               ))}
             </div>

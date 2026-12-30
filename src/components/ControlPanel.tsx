@@ -1,14 +1,24 @@
 import React from 'react';
-import { Check, Copy, Music2, Volume2, VolumeX } from 'lucide-react';
+import { Check, Copy, Music2, Play, Save, Shuffle, Trash2, Volume2, VolumeX } from 'lucide-react';
 import {
+  AppearanceSettings,
   AudioSettings,
+  BOARD_THEMES,
+  BoardVariant,
   Color,
+  DEFAULT_FAIRY_UCI_CONFIG,
   ENGINE_LEVELS,
+  EngineBackend,
   EngineLevelId,
+  FairyUciConfig,
   GameMode,
   HistoryEntry,
+  PIECE_SETS,
+  PLAY_STYLES,
+  PlayStyleId,
   RhythmStyle,
   RuleOptions,
+  SavedGameRecord,
   ScoreboardStats,
   SearchTelemetry,
   TIME_PRESETS,
@@ -16,11 +26,13 @@ import {
 } from '../chess/types';
 import { ChessPiece } from './ChessPiece';
 
-export type PanelTab = 'setup' | 'moves' | 'audio';
+export type PanelTab = 'setup' | 'moves' | 'history' | 'uci' | 'options';
 
 interface ControlPanelProps {
   activeTab: PanelTab;
   onTabChange: (tab: PanelTab) => void;
+  variant: BoardVariant;
+  onVariantChange: (variant: BoardVariant) => void;
   mode: GameMode;
   onModeChange: (mode: GameMode) => void;
   humanColor: Color;
@@ -29,6 +41,16 @@ interface ControlPanelProps {
   onWhiteLevelChange: (level: EngineLevelId) => void;
   blackLevel: EngineLevelId;
   onBlackLevelChange: (level: EngineLevelId) => void;
+  whiteBackend: EngineBackend;
+  onWhiteBackendChange: (backend: EngineBackend) => void;
+  blackBackend: EngineBackend;
+  onBlackBackendChange: (backend: EngineBackend) => void;
+  playStyle: PlayStyleId;
+  onPlayStyleChange: (style: PlayStyleId) => void;
+  fairyAvailable: boolean;
+  fairyUci: FairyUciConfig;
+  onFairyUciChange: (cfg: FairyUciConfig) => void;
+  onClearHash: () => void;
   engineDelayMs: number;
   onEngineDelayChange: (ms: number) => void;
   timeControl: TimeControlConfig;
@@ -39,6 +61,9 @@ interface ControlPanelProps {
   onCustomTimeChange: (min: number, sec: number, inc: number) => void;
   rules: RuleOptions;
   onRulesChange: (rules: RuleOptions) => void;
+  appearance: AppearanceSettings;
+  onAppearanceChange: (next: AppearanceSettings) => void;
+  onRandomizeAppearance: () => void;
   audioSettings: AudioSettings;
   onAudioSettingsChange: (settings: AudioSettings) => void;
   onPreviewBeat: () => void;
@@ -50,7 +75,18 @@ interface ControlPanelProps {
   scoreboard: ScoreboardStats;
   onResetScoreboard: () => void;
   onStartNewGame: () => void;
+  savedGames: SavedGameRecord[];
+  canSaveCurrent: boolean;
+  onSaveCurrentGame: () => void;
+  onPlaySavedGame: (game: SavedGameRecord, autoStart: boolean) => void;
+  onDeleteSavedGame: (id: string) => void;
+  autoplaySpeedSec: number;
+  onAutoplaySpeedChange: (sec: number) => void;
+  onStartAutoplayCurrent: () => void;
 }
+
+const HASH_PRESETS = [32, 64, 128, 256, 512];
+const THREAD_PRESETS = [1, 2, 3, 4];
 
 const RHYTHM_OPTIONS: Array<{ id: RhythmStyle; title: string; desc: string }> = [
   { id: 'off', title: 'Apagado', desc: 'Solo efectos de piezas' },
@@ -62,6 +98,8 @@ const RHYTHM_OPTIONS: Array<{ id: RhythmStyle; title: string; desc: string }> = 
 export const ControlPanel: React.FC<ControlPanelProps> = ({
   activeTab,
   onTabChange,
+  variant,
+  onVariantChange,
   mode,
   onModeChange,
   humanColor,
@@ -70,6 +108,16 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   onWhiteLevelChange,
   blackLevel,
   onBlackLevelChange,
+  whiteBackend,
+  onWhiteBackendChange,
+  blackBackend,
+  onBlackBackendChange,
+  playStyle,
+  onPlayStyleChange,
+  fairyAvailable,
+  fairyUci,
+  onFairyUciChange,
+  onClearHash,
   engineDelayMs,
   onEngineDelayChange,
   timeControl,
@@ -80,6 +128,9 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   onCustomTimeChange,
   rules,
   onRulesChange,
+  appearance,
+  onAppearanceChange,
+  onRandomizeAppearance,
   audioSettings,
   onAudioSettingsChange,
   onPreviewBeat,
@@ -91,9 +142,18 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   scoreboard,
   onResetScoreboard,
   onStartNewGame,
+  savedGames,
+  canSaveCurrent,
+  onSaveCurrentGame,
+  onPlaySavedGame,
+  onDeleteSavedGame,
+  autoplaySpeedSec,
+  onAutoplaySpeedChange,
+  onStartAutoplayCurrent,
 }) => {
   const [copiedFen, setCopiedFen] = React.useState(false);
   const [copiedPgn, setCopiedPgn] = React.useState(false);
+  const [hashClearedMsg, setHashClearedMsg] = React.useState(false);
   const moveListEndRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
@@ -151,19 +211,21 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   return (
     <aside className="bg-[#1b1815] border border-[#2c2620] rounded-xl flex flex-col overflow-hidden">
       {/* Segmented Tabs */}
-      <div className="grid grid-cols-3 border-b border-[#2c2620] bg-[#161310] p-1 gap-1">
+      <div className="grid grid-cols-5 border-b border-[#2c2620] bg-[#161310] p-1 gap-0.5">
         {(
           [
             { id: 'setup', label: 'Partida' },
-            { id: 'moves', label: `Jugadas (${history.length})` },
-            { id: 'audio', label: 'Ritmo' },
+            { id: 'moves', label: `Jug. (${history.length})` },
+            { id: 'history', label: `Hist. (${savedGames.length})` },
+            { id: 'uci', label: 'UCI' },
+            { id: 'options', label: 'Mesa' },
           ] as Array<{ id: PanelTab; label: string }>
         ).map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => onTabChange(tab.id)}
-            className={`py-2 px-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap truncate cursor-pointer ${
+            className={`py-2 px-1 text-[10.5px] font-semibold rounded-lg transition-colors whitespace-nowrap truncate cursor-pointer ${
               activeTab === tab.id
                 ? 'bg-[#2a231c] text-[#f2ece2] shadow-sm'
                 : 'text-[#9b8e7b] hover:text-[#dfd5c5]'
@@ -175,11 +237,43 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
       </div>
 
       {/* Panel Body */}
-      <div className="p-4 sm:p-5 flex-1 overflow-y-auto thin-scroll max-h-[620px] space-y-5">
+      <div className="p-4 sm:p-5 flex-1 overflow-y-auto thin-scroll space-y-5">
         {activeTab === 'setup' && (
           <>
-            {/* Mode Selector */}
+            {/* Board Variant Selector */}
             <div className="space-y-2">
+              <label className="text-xs font-semibold text-[#b8ab96] block">Variante del tablero</label>
+              <div className="grid grid-cols-2 gap-1 bg-[#13110f] p-1 rounded-lg border border-[#26211c]">
+                {(
+                  [
+                    { id: 'mini5', label: 'Mini 5×5 (Gardner)' },
+                    { id: 'jumbo18', label: 'Jumbo 18×18 (2 reyes)' },
+                  ] as Array<{ id: BoardVariant; label: string }>
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onVariantChange(item.id)}
+                    className={`py-1.5 px-2 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap truncate cursor-pointer ${
+                      variant === item.id
+                        ? 'bg-[#c89b54] text-[#13110f]'
+                        : 'text-[#b8ab96] hover:text-[#f2ece2]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              {variant === 'jumbo18' && (
+                <p className="text-[11px] text-[#a9987f] leading-snug">
+                  4T, 4A, 4C, 2D, 2R y 16P por bando. Fairy-Stockfish llega hasta 12×10, así que
+                  Jumbo usa el motor integrado 18×18.
+                </p>
+              )}
+            </div>
+
+            {/* Mode Selector */}
+            <div className="space-y-2 border-t border-[#26211c] pt-4">
               <label className="text-xs font-semibold text-[#b8ab96] block">Modo de juego</label>
               <div className="grid grid-cols-3 gap-1 bg-[#13110f] p-1 rounded-lg border border-[#26211c]">
                 {(
@@ -227,7 +321,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                       }`}
                     >
                       <div className="w-5 h-5">
-                        <ChessPiece code={opt.code} />
+                        <ChessPiece code={opt.code} pieceSet={appearance.pieceSet} />
                       </div>
                       {opt.label}
                     </button>
@@ -236,9 +330,53 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
               </div>
             )}
 
-            {/* Engine level selectors */}
+            {/* Engine level & play style selectors */}
             {mode !== 'human_vs_human' && (
               <div className="space-y-3 border-t border-[#26211c] pt-4">
+                <div className="flex items-center justify-between text-[11px] text-[#9b8e7b]">
+                  <span>Núcleo de cálculo</span>
+                  <span
+                    className={
+                      variant === 'mini5' && fairyAvailable
+                        ? 'text-[#8fb892] font-medium'
+                        : 'text-[#8d806c]'
+                    }
+                  >
+                    {variant === 'jumbo18'
+                      ? `Motor 18×18 · doble rey`
+                      : fairyAvailable
+                        ? `Fairy-Stockfish · ${fairyUci.hashMb} MB · ${fairyUci.threads}T`
+                        : `${fairyUci.hashMb} MB · ${fairyUci.threads}T · sin ponder`}
+                  </span>
+                </div>
+
+                {/* Play Style selector */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#b8ab96] block">
+                    Estilo de juego
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PLAY_STYLES.map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => onPlayStyleChange(st.id)}
+                        title={st.desc}
+                        className={`py-1.5 px-2.5 rounded-md text-[11px] font-semibold border transition-colors whitespace-nowrap cursor-pointer ${
+                          playStyle === st.id
+                            ? 'bg-[#2a231c] border-[#c89b54] text-[#f2ece2]'
+                            : 'bg-[#13110f] border-[#26211c] text-[#9b8e7b] hover:text-[#dfd5c5]'
+                        }`}
+                      >
+                        {st.name}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-[#8d806c]">
+                    {PLAY_STYLES.find((s) => s.id === playStyle)?.desc}
+                  </p>
+                </div>
+
                 {(mode === 'engine_vs_engine' || humanColor === 'b') && (
                   <div className="space-y-1.5">
                     <label
@@ -250,6 +388,26 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                         {ENGINE_LEVELS.find((l) => l.id === whiteLevel)?.subtitle.split('·')[0]}
                       </span>
                     </label>
+                    {variant === 'mini5' ? (
+                      <select
+                        id="white-backend-select"
+                        value={whiteBackend}
+                        onChange={(e) => onWhiteBackendChange(e.target.value as EngineBackend)}
+                        className="w-full bg-[#13110f] border border-[#3d352c] rounded-lg px-3 py-1.5 text-xs text-[#dfd5c5] focus:outline-none focus:border-[#c89b54] cursor-pointer"
+                      >
+                        <option value="auto">
+                          Auto ({fairyAvailable ? 'Fairy-Stockfish arm64' : 'Motor integrado 5×5'})
+                        </option>
+                        <option value="fairy">
+                          Fairy-Stockfish nativo {fairyAvailable ? '' : '(al compilar APK)'}
+                        </option>
+                        <option value="builtin">Motor integrado 5×5</option>
+                      </select>
+                    ) : (
+                      <p className="text-[11px] text-[#8d806c] bg-[#13110f] border border-[#26211c] rounded-lg px-3 py-1.5">
+                        Motor integrado 18×18 (Fairy-Stockfish soporta hasta 12×10)
+                      </p>
+                    )}
                     <select
                       id="white-level-select"
                       value={whiteLevel}
@@ -276,6 +434,26 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                         {ENGINE_LEVELS.find((l) => l.id === blackLevel)?.subtitle.split('·')[0]}
                       </span>
                     </label>
+                    {variant === 'mini5' ? (
+                      <select
+                        id="black-backend-select"
+                        value={blackBackend}
+                        onChange={(e) => onBlackBackendChange(e.target.value as EngineBackend)}
+                        className="w-full bg-[#13110f] border border-[#3d352c] rounded-lg px-3 py-1.5 text-xs text-[#dfd5c5] focus:outline-none focus:border-[#c89b54] cursor-pointer"
+                      >
+                        <option value="auto">
+                          Auto ({fairyAvailable ? 'Fairy-Stockfish arm64' : 'Motor integrado 5×5'})
+                        </option>
+                        <option value="fairy">
+                          Fairy-Stockfish nativo {fairyAvailable ? '' : '(al compilar APK)'}
+                        </option>
+                        <option value="builtin">Motor integrado 5×5</option>
+                      </select>
+                    ) : (
+                      <p className="text-[11px] text-[#8d806c] bg-[#13110f] border border-[#26211c] rounded-lg px-3 py-1.5">
+                        Motor integrado 18×18 (Fairy-Stockfish soporta hasta 12×10)
+                      </p>
+                    )}
                     <select
                       id="black-level-select"
                       value={blackLevel}
@@ -419,7 +597,11 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
             <div className="space-y-2 border-t border-[#26211c] pt-4">
               <p className="text-xs font-semibold text-[#b8ab96]">Reglas clásicas adaptadas</p>
               <label className="flex items-center justify-between gap-3 py-1 cursor-pointer">
-                <span className="text-xs text-[#dfd5c5]">Enroque 5×5 (e1→c1 / a1→d1)</span>
+                <span className="text-xs text-[#dfd5c5]">
+                  {variant === 'jumbo18'
+                    ? 'Enroque doble (f↔b y m↔q)'
+                    : 'Enroque 5×5 (e1→c1 / a1→d1)'}
+                </span>
                 <input
                   type="checkbox"
                   checked={rules.allowCastling}
@@ -477,17 +659,41 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
           <div className="space-y-4">
             {/* Engine analysis readout */}
             {telemetry && (
-              <div className="pb-3 border-b border-[#26211c] space-y-1.5">
+              <div className="pb-3 border-b border-[#26211c] space-y-2">
                 <div className="flex items-center justify-between text-xs text-[#9b8e7b]">
                   <span>Análisis del motor</span>
                   <span className="font-mono tabular-nums text-[#dfd5c5]">
                     Prof. {telemetry.depth} · {Math.round(telemetry.nps / 1000)}k n/s
                   </span>
                 </div>
-                {telemetry.pv.length > 0 && (
-                  <p className="font-mono text-[11px] text-[#d9b06b] truncate">
-                    Línea: {telemetry.pv.join(' ')}
-                  </p>
+
+                {telemetry.multiPvLines && telemetry.multiPvLines.length > 1 ? (
+                  <div className="space-y-1.5">
+                    {telemetry.multiPvLines.map((line) => {
+                      const label =
+                        line.isMate && line.mateIn !== null
+                          ? `M${Math.abs(line.mateIn)}`
+                          : `${line.scoreCp > 0 ? '+' : ''}${(line.scoreCp / 100).toFixed(2)}`;
+                      return (
+                        <div
+                          key={line.rank}
+                          className="flex items-baseline gap-2 text-[11px] font-mono bg-[#13110f] border border-[#26211c] rounded px-2 py-1"
+                        >
+                          <span className="text-[#7c705f] shrink-0">#{line.rank}</span>
+                          <span className="text-[#d9b06b] font-semibold shrink-0 tabular-nums w-12">
+                            {label}
+                          </span>
+                          <span className="text-[#dfd5c5] truncate">{line.pv.join(' ')}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  telemetry.pv.length > 0 && (
+                    <p className="font-mono text-[11px] text-[#d9b06b] truncate">
+                      Línea: {telemetry.pv.join(' ')}
+                    </p>
+                  )
                 )}
               </div>
             )}
@@ -566,10 +772,613 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
           </div>
         )}
 
-        {activeTab === 'audio' && (
+        {activeTab === 'history' && (
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-[#f2ece2]">Autoplay e historial</p>
+                <span className="font-mono text-xs text-[#d9b06b] tabular-nums">
+                  {autoplaySpeedSec.toFixed(1)} s / jugada
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-1">
+                {[0.8, 1.2, 1.7, 2.5, 3.5].map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => onAutoplaySpeedChange(sec)}
+                    className={`py-1 rounded text-[10px] font-mono font-semibold border transition-colors cursor-pointer ${
+                      Math.abs(autoplaySpeedSec - sec) < 0.05
+                        ? 'bg-[#c89b54] border-[#c89b54] text-[#13110f]'
+                        : 'bg-[#13110f] border-[#2c2620] text-[#b8ab96] hover:text-[#f2ece2]'
+                    }`}
+                  >
+                    {sec.toFixed(1)}s
+                  </button>
+                ))}
+              </div>
+              <input
+                type="range"
+                min={0.4}
+                max={5.0}
+                step={0.1}
+                value={autoplaySpeedSec}
+                onChange={(e) => onAutoplaySpeedChange(Number(e.target.value))}
+                className="w-full brass-slider"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={!canSaveCurrent}
+                onClick={onSaveCurrentGame}
+                className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-[#26211c] hover:bg-[#352d25] disabled:opacity-40 border border-[#3d352c] text-xs font-medium text-[#f2ece2] cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5 text-[#c89b54]" />
+                Guardar actual
+              </button>
+              <button
+                type="button"
+                disabled={!canSaveCurrent}
+                onClick={onStartAutoplayCurrent}
+                className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-[#c89b54] hover:bg-[#d9b06b] disabled:opacity-40 text-xs font-semibold text-[#13110f] cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5" />
+                Autoplay actual
+              </button>
+            </div>
+
+            <div className="border-t border-[#26211c] pt-3 space-y-2">
+              <p className="text-[11px] font-semibold text-[#9b8e7b]">
+                Partidas guardadas ({savedGames.length})
+              </p>
+              {savedGames.length === 0 ? (
+                <p className="text-xs text-[#8d806c] py-6 text-center leading-relaxed">
+                  Las partidas terminadas se guardan automáticamente aquí para verlas en autoplay.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-[380px] overflow-y-auto thin-scroll pr-1">
+                  {savedGames.map((g) => (
+                    <div
+                      key={g.id}
+                      className="p-2.5 rounded-lg bg-[#13110f] border border-[#26211c] space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[#f2ece2] truncate">
+                            {g.whiteName} vs {g.blackName}
+                          </p>
+                          <p className="text-[11px] text-[#9b8e7b] font-mono tabular-nums">
+                            {g.variant === 'jumbo18' ? '18×18' : '5×5'} · {g.moves.length} jug. ·{' '}
+                            {new Date(g.createdAt).toLocaleDateString()}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteSavedGame(g.id)}
+                          className="p-1 text-[#7c705f] hover:text-[#e09d97] cursor-pointer shrink-0"
+                          title="Eliminar partida"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-[#d9b06b] truncate">{g.resultLabel}</span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onPlaySavedGame(g, false)}
+                            className="px-2 py-1 rounded bg-[#221e1a] hover:bg-[#2c2620] border border-[#3d352c] text-[10px] font-semibold text-[#dfd5c5] cursor-pointer"
+                          >
+                            Ver
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onPlaySavedGame(g, true)}
+                            className="flex items-center gap-1 px-2 py-1 rounded bg-[#c89b54] hover:bg-[#d9b06b] text-[10px] font-semibold text-[#13110f] cursor-pointer"
+                          >
+                            <Play className="w-2.5 h-2.5" />
+                            Autoplay
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'uci' && (
+          <div className="space-y-4">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-[#f2ece2]">
+                Configuración Fairy-Stockfish (UCI)
+              </p>
+              <p className="text-[11px] text-[#9b8e7b] leading-relaxed">
+                {fairyAvailable
+                  ? 'Los cambios se aplican automáticamente en la siguiente jugada del motor.'
+                  : 'Se guardan localmente y se aplican automáticamente al abrir el APK Android.'}
+              </p>
+            </div>
+
+            {/* Hash */}
+            <div className="space-y-2 border-t border-[#26211c] pt-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[#b8ab96] font-medium">Hash (memoria tabla)</span>
+                <span className="font-mono text-[#d9b06b] tabular-nums">{fairyUci.hashMb} MB</span>
+              </div>
+              <div className="grid grid-cols-5 gap-1">
+                {HASH_PRESETS.map((mb) => (
+                  <button
+                    key={mb}
+                    type="button"
+                    onClick={() => onFairyUciChange({ ...fairyUci, hashMb: mb })}
+                    className={`py-1 rounded text-[10px] font-mono font-semibold border transition-colors cursor-pointer ${
+                      fairyUci.hashMb === mb
+                        ? 'bg-[#c89b54] border-[#c89b54] text-[#13110f]'
+                        : 'bg-[#13110f] border-[#2c2620] text-[#b8ab96] hover:text-[#f2ece2]'
+                    }`}
+                  >
+                    {mb}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="range"
+                min={16}
+                max={512}
+                step={16}
+                value={Math.min(512, fairyUci.hashMb)}
+                onChange={(e) => onFairyUciChange({ ...fairyUci, hashMb: Number(e.target.value) })}
+                className="w-full brass-slider"
+              />
+              <p className="text-[10px] text-[#8d806c]">
+                Máximo 512 MB · en Motor vs Motor se sugiere 256 MB.
+              </p>
+            </div>
+
+            {/* Threads */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[#b8ab96] font-medium">Threads (núcleos CPU)</span>
+                <span className="font-mono text-[#d9b06b] tabular-nums">
+                  {fairyUci.threads} {fairyUci.threads === 1 ? 'núcleo' : 'núcleos'}
+                </span>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {THREAD_PRESETS.map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => onFairyUciChange({ ...fairyUci, threads: n })}
+                    className={`py-1.5 rounded text-xs font-mono font-semibold border transition-colors cursor-pointer ${
+                      fairyUci.threads === n
+                        ? 'bg-[#c89b54] border-[#c89b54] text-[#13110f]'
+                        : 'bg-[#13110f] border-[#2c2620] text-[#b8ab96] hover:text-[#f2ece2]'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={8}
+                step={1}
+                value={fairyUci.threads}
+                onChange={(e) => onFairyUciChange({ ...fairyUci, threads: Number(e.target.value) })}
+                className="w-full brass-slider"
+              />
+            </div>
+
+            {/* MultiPV */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[#b8ab96] font-medium">MultiPV (líneas candidatas)</span>
+                <span className="font-mono text-[#d9b06b] tabular-nums">{fairyUci.multiPv}</span>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {[1, 2, 3, 4].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => onFairyUciChange({ ...fairyUci, multiPv: n })}
+                    className={`py-1.5 rounded text-xs font-mono font-semibold border transition-colors cursor-pointer ${
+                      fairyUci.multiPv === n
+                        ? 'bg-[#2a231c] border-[#c89b54] text-[#f2ece2]'
+                        : 'bg-[#13110f] border-[#26211c] text-[#9b8e7b] hover:text-[#dfd5c5]'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Contempt */}
+            <div className="space-y-1.5 border-t border-[#26211c] pt-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[#b8ab96] font-medium">Contempt (evitar tablas)</span>
+                <span className="font-mono text-[#d9b06b] tabular-nums">
+                  {fairyUci.contempt > 0 ? `+${fairyUci.contempt}` : fairyUci.contempt}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={-100}
+                max={100}
+                step={5}
+                value={fairyUci.contempt}
+                onChange={(e) => onFairyUciChange({ ...fairyUci, contempt: Number(e.target.value) })}
+                className="w-full brass-slider"
+              />
+            </div>
+
+            {/* Time tuning */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label htmlFor="uci-overhead" className="text-[11px] text-[#b8ab96] block">
+                  Move Overhead (ms)
+                </label>
+                <input
+                  id="uci-overhead"
+                  type="number"
+                  min={10}
+                  max={500}
+                  step={10}
+                  value={fairyUci.moveOverheadMs}
+                  onChange={(e) =>
+                    onFairyUciChange({
+                      ...fairyUci,
+                      moveOverheadMs: Math.max(10, Math.min(500, Number(e.target.value) || 10)),
+                    })
+                  }
+                  className="w-full bg-[#13110f] border border-[#3d352c] rounded-md px-2 py-1.5 font-mono text-xs text-[#f2ece2] tabular-nums focus:outline-none focus:border-[#c89b54]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="uci-slowmover" className="text-[11px] text-[#b8ab96] block">
+                  Slow Mover (%)
+                </label>
+                <input
+                  id="uci-slowmover"
+                  type="number"
+                  min={10}
+                  max={200}
+                  step={5}
+                  value={fairyUci.slowMover}
+                  onChange={(e) =>
+                    onFairyUciChange({
+                      ...fairyUci,
+                      slowMover: Math.max(10, Math.min(200, Number(e.target.value) || 100)),
+                    })
+                  }
+                  className="w-full bg-[#13110f] border border-[#3d352c] rounded-md px-2 py-1.5 font-mono text-xs text-[#f2ece2] tabular-nums focus:outline-none focus:border-[#c89b54]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label htmlFor="uci-minthink" className="text-[11px] text-[#b8ab96] block">
+                  Min. Think (ms)
+                </label>
+                <input
+                  id="uci-minthink"
+                  type="number"
+                  min={20}
+                  max={1000}
+                  step={10}
+                  value={fairyUci.minThinkingTimeMs}
+                  onChange={(e) =>
+                    onFairyUciChange({
+                      ...fairyUci,
+                      minThinkingTimeMs: Math.max(20, Math.min(1000, Number(e.target.value) || 20)),
+                    })
+                  }
+                  className="w-full bg-[#13110f] border border-[#3d352c] rounded-md px-2 py-1.5 font-mono text-xs text-[#f2ece2] tabular-nums focus:outline-none focus:border-[#c89b54]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="uci-depth" className="text-[11px] text-[#b8ab96] block">
+                  Prof. fija (0=auto)
+                </label>
+                <input
+                  id="uci-depth"
+                  type="number"
+                  min={0}
+                  max={24}
+                  value={fairyUci.fixedDepth}
+                  onChange={(e) =>
+                    onFairyUciChange({
+                      ...fairyUci,
+                      fixedDepth: Math.max(0, Math.min(24, Number(e.target.value) || 0)),
+                    })
+                  }
+                  className="w-full bg-[#13110f] border border-[#3d352c] rounded-md px-2 py-1.5 font-mono text-xs text-[#f2ece2] tabular-nums focus:outline-none focus:border-[#c89b54]"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="uci-movetime" className="text-[11px] text-[#b8ab96] block">
+                Tiempo fijo por jugada en ms (0 = usar reloj)
+              </label>
+              <input
+                id="uci-movetime"
+                type="number"
+                min={0}
+                max={30000}
+                step={100}
+                value={fairyUci.fixedMoveTimeMs}
+                onChange={(e) =>
+                  onFairyUciChange({
+                    ...fairyUci,
+                    fixedMoveTimeMs: Math.max(0, Math.min(30000, Number(e.target.value) || 0)),
+                  })
+                }
+                className="w-full bg-[#13110f] border border-[#3d352c] rounded-md px-2 py-1.5 font-mono text-xs text-[#f2ece2] tabular-nums focus:outline-none focus:border-[#c89b54]"
+              />
+            </div>
+
+            {/* Skill & Elo overrides */}
+            <div className="space-y-2.5 border-t border-[#26211c] pt-3">
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <span className="text-xs text-[#dfd5c5]">Skill Level manual (-20 a 20)</span>
+                <input
+                  type="checkbox"
+                  checked={fairyUci.useSkillOverride}
+                  onChange={(e) =>
+                    onFairyUciChange({ ...fairyUci, useSkillOverride: e.target.checked })
+                  }
+                  className="accent-[#c89b54] w-4 h-4 cursor-pointer"
+                />
+              </label>
+              {fairyUci.useSkillOverride && (
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[11px] font-mono text-[#d9b06b] tabular-nums">
+                    <span>Skill Level</span>
+                    <span>{fairyUci.skillLevel}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-20}
+                    max={20}
+                    step={1}
+                    value={fairyUci.skillLevel}
+                    onChange={(e) =>
+                      onFairyUciChange({ ...fairyUci, skillLevel: Number(e.target.value) })
+                    }
+                    className="w-full brass-slider"
+                  />
+                </div>
+              )}
+
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <span className="text-xs text-[#dfd5c5]">Limitar por Elo (UCI_LimitStrength)</span>
+                <input
+                  type="checkbox"
+                  checked={fairyUci.limitStrength}
+                  onChange={(e) =>
+                    onFairyUciChange({ ...fairyUci, limitStrength: e.target.checked })
+                  }
+                  className="accent-[#c89b54] w-4 h-4 cursor-pointer"
+                />
+              </label>
+              {fairyUci.limitStrength && (
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[11px] font-mono text-[#d9b06b] tabular-nums">
+                    <span>UCI_Elo</span>
+                    <span>{fairyUci.uciElo}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={500}
+                    max={2850}
+                    step={25}
+                    value={fairyUci.uciElo}
+                    onChange={(e) =>
+                      onFairyUciChange({ ...fairyUci, uciElo: Number(e.target.value) })
+                    }
+                    className="w-full brass-slider"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Toggles: Ponder & NNUE */}
+            <div className="space-y-2 border-t border-[#26211c] pt-3">
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <span className="text-xs text-[#dfd5c5] block">Ponder</span>
+                  <span className="text-[10px] text-[#8d806c]">
+                    Apagado por defecto (ahorra batería y calor)
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={fairyUci.ponder}
+                  onChange={(e) => onFairyUciChange({ ...fairyUci, ponder: e.target.checked })}
+                  className="accent-[#c89b54] w-4 h-4 cursor-pointer"
+                />
+              </label>
+
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <span className="text-xs text-[#dfd5c5] block">Use NNUE</span>
+                  <span className="text-[10px] text-[#8d806c]">
+                    Opcional (en 5×5 la evaluación clásica va genial)
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={fairyUci.useNnue}
+                  onChange={(e) => onFairyUciChange({ ...fairyUci, useNnue: e.target.checked })}
+                  className="accent-[#c89b54] w-4 h-4 cursor-pointer"
+                />
+              </label>
+            </div>
+
+            {/* Utility buttons */}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onClearHash();
+                  setHashClearedMsg(true);
+                  window.setTimeout(() => setHashClearedMsg(false), 1500);
+                }}
+                className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-[#26211c] hover:bg-[#352d25] border border-[#3d352c] text-xs font-medium text-[#dfd5c5] cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {hashClearedMsg ? 'Hash limpio' : 'Clear Hash'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onFairyUciChange(DEFAULT_FAIRY_UCI_CONFIG)}
+                className="py-2 px-2 rounded-lg bg-[#13110f] hover:bg-[#26211c] border border-[#2c2620] text-xs font-medium text-[#b8ab96] hover:text-[#f2ece2] cursor-pointer"
+              >
+                Por defecto
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'options' && (
           <div className="space-y-5">
+            {/* 3 Board Themes (Mesas) */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[#b8ab96]">Mesas (3 tableros)</p>
+                <button
+                  type="button"
+                  onClick={onRandomizeAppearance}
+                  className="flex items-center gap-1 text-[11px] font-medium text-[#d9b06b] hover:text-[#f0d096] cursor-pointer"
+                >
+                  <Shuffle className="w-3.5 h-3.5" />
+                  Cambiar azar
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {BOARD_THEMES.map((theme) => {
+                  const selected = appearance.boardTheme === theme.id;
+                  return (
+                    <button
+                      key={theme.id}
+                      type="button"
+                      onClick={() =>
+                        onAppearanceChange({ ...appearance, boardTheme: theme.id })
+                      }
+                      className={`p-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-[#2a231c] border-[#c89b54]'
+                          : 'bg-[#13110f] border-[#26211c] hover:border-[#3d352c]'
+                      }`}
+                    >
+                      <div
+                        className="w-full h-9 rounded-md overflow-hidden grid grid-cols-2 grid-rows-2 mb-1.5 border border-black/30"
+                        style={{ outlineColor: theme.frameSwatch }}
+                      >
+                        <div style={{ backgroundColor: theme.lightSwatch }} />
+                        <div style={{ backgroundColor: theme.darkSwatch }} />
+                        <div style={{ backgroundColor: theme.darkSwatch }} />
+                        <div style={{ backgroundColor: theme.lightSwatch }} />
+                      </div>
+                      <p className="text-[11px] font-semibold text-[#f2ece2] leading-tight truncate">
+                        {theme.name}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 3 Piece Sets */}
+            <div className="space-y-2 border-t border-[#26211c] pt-4">
+              <p className="text-xs font-semibold text-[#b8ab96]">Sets de piezas (3 colores)</p>
+              <div className="space-y-1.5">
+                {PIECE_SETS.map((set) => {
+                  const selected = appearance.pieceSet === set.id;
+                  return (
+                    <button
+                      key={set.id}
+                      type="button"
+                      onClick={() =>
+                        onAppearanceChange({ ...appearance, pieceSet: set.id })
+                      }
+                      className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-[#2a231c] border-[#c89b54]'
+                          : 'bg-[#13110f] border-[#26211c] hover:border-[#3d352c]'
+                      }`}
+                    >
+                      <div>
+                        <p className="text-xs font-semibold text-[#f2ece2]">{set.name}</p>
+                        <p className="text-[11px] text-[#9b8e7b]">{set.desc}</p>
+                      </div>
+                      <div className="flex items-center -space-x-1 shrink-0">
+                        <div className="w-7 h-7">
+                          <ChessPiece code={5} pieceSet={set.id} />
+                        </div>
+                        <div className="w-7 h-7">
+                          <ChessPiece code={-5} pieceSet={set.id} />
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Auto-rotate every 5 minutes */}
+            <div className="space-y-2 border-t border-[#26211c] pt-4">
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <span className="text-xs font-medium text-[#f2ece2] block">
+                    Cambio aleatorio automático
+                  </span>
+                  <span className="text-[11px] text-[#8d806c]">
+                    Rota mesa y piezas automáticamente
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={appearance.autoRotate}
+                  onChange={(e) =>
+                    onAppearanceChange({ ...appearance, autoRotate: e.target.checked })
+                  }
+                  className="accent-[#c89b54] w-4 h-4 cursor-pointer"
+                />
+              </label>
+
+              {appearance.autoRotate && (
+                <div className="grid grid-cols-3 gap-1.5 pt-1">
+                  {[1, 5, 10].map((min) => (
+                    <button
+                      key={min}
+                      type="button"
+                      onClick={() =>
+                        onAppearanceChange({ ...appearance, rotateIntervalMinutes: min })
+                      }
+                      className={`py-1.5 rounded text-[11px] font-semibold border transition-colors cursor-pointer ${
+                        appearance.rotateIntervalMinutes === min
+                          ? 'bg-[#2a231c] border-[#c89b54] text-[#f2ece2]'
+                          : 'bg-[#13110f] border-[#26211c] text-[#9b8e7b] hover:text-[#dfd5c5]'
+                      }`}
+                    >
+                      Cada {min} min
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Piece sound effects */}
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-3 border-t border-[#26211c] pt-4">
               <div className="flex items-center gap-2.5">
                 {audioSettings.sfxEnabled ? (
                   <Volume2 className="w-4 h-4 text-[#c89b54]" />

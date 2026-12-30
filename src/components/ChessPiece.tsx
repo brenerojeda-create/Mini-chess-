@@ -1,23 +1,42 @@
 import React from 'react';
+import { PieceSetId } from '../chess/types';
 
 interface ChessPieceProps {
   code: number; // positive = White (1..6), negative = Black (-1..-6)
+  pieceSet?: PieceSetId;
   className?: string;
+}
+
+function getPiecePalette(isWhite: boolean, pieceSet: PieceSetId) {
+  if (pieceSet === 'rojas') {
+    return isWhite
+      ? { fill: '#faf7f0', fillAccent: '#e6dfd1', stroke: '#2a221b', strokeInner: '#594b3e' }
+      : { fill: '#b82e38', fillAccent: '#821921', stroke: '#2b090c', strokeInner: '#f3cfd2' };
+  }
+  if (pieceSet === 'pastel') {
+    // Rosa (blancas) vs Celeste (negras) con contorno nítido para alta legibilidad en las 3 mesas
+    return isWhite
+      ? { fill: '#f598ba', fillAccent: '#d96993', stroke: '#3c1625', strokeInner: '#ffe6f0' }
+      : { fill: '#57b8ee', fillAccent: '#2f8ec7', stroke: '#102c3d', strokeInner: '#e4f5ff' };
+  }
+  return isWhite
+    ? { fill: '#f7f1e5', fillAccent: '#e1d4bc', stroke: '#231d17', strokeInner: '#4a3d31' }
+    : { fill: '#24201c', fillAccent: '#3a332d', stroke: '#d8cab0', strokeInner: '#a89980' };
 }
 
 /**
  * Custom classic Staunton-inspired SVG chess pieces crafted for crisp
- * visibility on both maple and walnut 5x5 board squares.
+ * visibility on classic wood, light marble, and dark slate 5x5 boards.
  */
-export const ChessPiece: React.FC<ChessPieceProps> = ({ code, className = 'w-full h-full' }) => {
+export const ChessPiece: React.FC<ChessPieceProps> = ({
+  code,
+  pieceSet = 'clasico',
+  className = 'w-full h-full',
+}) => {
   if (code === 0) return null;
   const isWhite = code > 0;
   const type = Math.abs(code);
-
-  const fill = isWhite ? '#f7f1e5' : '#24201c';
-  const fillAccent = isWhite ? '#e1d4bc' : '#3a332d';
-  const stroke = isWhite ? '#231d17' : '#d8cab0';
-  const strokeInner = isWhite ? '#4a3d31' : '#a89980';
+  const { fill, fillAccent, stroke, strokeInner } = getPiecePalette(isWhite, pieceSet);
 
   return (
     <svg

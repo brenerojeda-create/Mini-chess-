@@ -12,6 +12,8 @@ import {
   EMPTY,
   EngineLevelConfig,
   Move,
+  PLAY_STYLES,
+  PlayStyleConfig,
   Position,
   RuleOptions,
   SQUARES,
@@ -119,7 +121,10 @@ function mirrorSq(sq: number): number {
   return (BOARD_SIZE - 1 - r) * BOARD_SIZE + c;
 }
 
-export function evaluatePosition(pos: Position): number {
+export function evaluatePosition(
+  pos: Position,
+  playStyle: PlayStyleConfig = PLAY_STYLES[0],
+): number {
   const board = pos.board;
   let score = 0;
   let nonPawnMaterial = 0;
@@ -146,9 +151,12 @@ export function evaluatePosition(pos: Position): number {
     let val = PIECE_VALUES[t];
 
     if (t === 6) {
-      val += isEndgame ? PST_KING_END[pstSq] : PST_KING_MID[pstSq];
+      const kPst = isEndgame ? PST_KING_END[pstSq] : PST_KING_MID[pstSq];
+      val += Math.round(kPst * playStyle.kingSafetyWeight);
     } else {
-      val += PST_BY_TYPE[t][pstSq];
+      const pPst = PST_BY_TYPE[t][pstSq];
+      // Scale attacking/positional activity bonus for active non-king pieces
+      val += Math.round(pPst * (t >= 2 && t <= 5 ? playStyle.attackWeight : 1));
     }
 
     // Small bonus for passed pawns on 5x5
@@ -221,9 +229,11 @@ export function searchBestMove(
   level: EngineLevelConfig,
   repetitionCounts: Record<string, number>,
   timeBudgetMs?: number,
+  playStyle: PlayStyleConfig = PLAY_STYLES[0],
 ): SearchOutput {
   const startMs = performance.now();
-  const maxTime = Math.max(80, Math.min(level.maxTimeMs, timeBudgetMs ?? level.maxTimeMs));
+  const baseBudget = (timeBudgetMs ?? level.maxTimeMs) * playStyle.timeScale;
+  const maxTime = Math.max(80, Math.min(level.maxTimeMs * 1.3, baseBudget));
   const deadline = startMs + maxTime;
 
   const tt = new Map<string, TTEntry>();
@@ -246,13 +256,13 @@ export function searchBestMove(
 
     const inChk = isInCheck(pos.board, pos.turn);
     if (!inChk) {
-      const standPat = evaluatePosition(pos);
+      const standPat = evaluatePosition(pos, playStyle);
       if (standPat >= beta) return beta;
       if (standPat > alpha) alpha = standPat;
     }
 
     if (qDepth <= 0) {
-      return evaluatePosition(pos);
+      return evaluatePosition(pos, playStyle);
     }
 
     const moves = generateLegalMoves(pos, rules);
@@ -468,13 +478,14 @@ export function searchBestMove(
     });
     pv = extractPv(rootPos, 6);
 
-    // For lower levels, apply controlled randomness on final depth
-    if (level.randomness > 0 && depth === level.maxDepth && rootScores.length > 1) {
+    // For lower levels or aggressive/blitz styles, apply controlled variety on final depth
+    const totalRandomness = level.randomness + playStyle.randomnessBonus;
+    if (totalRandomness > 0 && depth === level.maxDepth && rootScores.length > 1) {
       rootScores.sort((a, b) => b.score - a.score);
       const topScore = rootScores[0].score;
       // Avoid hanging a mate
       if (topScore < MATE_SCORE - 500) {
-        const candidates = rootScores.filter((item) => topScore - item.score <= level.randomness);
+        const candidates = rootScores.filter((item) => topScore - item.score <= totalRandomness);
         const picked = candidates[Math.floor(Math.random() * candidates.length)];
         bestMove = picked.move;
         bestScoreFromTurn = picked.score;

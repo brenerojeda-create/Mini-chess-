@@ -1,5 +1,5 @@
 import { searchBestMove } from './ai';
-import { EngineLevelConfig, Position, RuleOptions } from './types';
+import { EngineLevelConfig, PlayStyleConfig, Position, RuleOptions } from './types';
 
 interface WorkerRequest {
   requestId: number;
@@ -11,6 +11,7 @@ interface WorkerRequest {
   fullMoveNumber: number;
   rules: RuleOptions;
   level: EngineLevelConfig;
+  playStyle?: PlayStyleConfig;
   repetitionCounts: Record<string, number>;
   timeBudgetMs?: number;
 }
@@ -32,6 +33,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
     data.level,
     data.repetitionCounts,
     data.timeBudgetMs,
+    data.playStyle,
   );
 
   self.postMessage({
