@@ -1,5 +1,9 @@
 import React from 'react';
-import { Check, Copy, Music2, Play, Save, Shuffle, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { Check, Copy, Mic, MicOff, Music2, Play, Save, Shuffle, Trash2, Volume2, VolumeX } from 'lucide-react';
+import {
+  PIECE_VOICE_LINES,
+  PIECE_VOICE_PROFILES,
+} from '../audio/pieceVoices';
 import {
   AppearanceSettings,
   AudioSettings,
@@ -23,6 +27,9 @@ import {
   SearchTelemetry,
   TIME_PRESETS,
   TimeControlConfig,
+  VoiceContext,
+  VoiceSettings,
+  VoiceTeamFilter,
 } from '../chess/types';
 import { ChessPiece } from './ChessPiece';
 
@@ -66,6 +73,9 @@ interface ControlPanelProps {
   onRandomizeAppearance: () => void;
   audioSettings: AudioSettings;
   onAudioSettingsChange: (settings: AudioSettings) => void;
+  voiceSettings: VoiceSettings;
+  onVoiceSettingsChange: (settings: VoiceSettings) => void;
+  onPreviewPieceVoice: (absPieceCode: number, context: VoiceContext) => void;
   onPreviewBeat: () => void;
   history: HistoryEntry[];
   viewIndex: number; // -1 = live end, else 0..history.length-1
@@ -95,6 +105,26 @@ const RHYTHM_OPTIONS: Array<{ id: RhythmStyle; title: string; desc: string }> = 
   { id: 'bossa', title: 'Bossa sutil', desc: 'Marimba cálida y escobilla' },
   { id: 'clock', title: 'Latido reloj', desc: 'Cadencia mecánica de torneo' },
 ];
+
+const VOICE_FILTER_OPTIONS: Array<{ id: VoiceTeamFilter; label: string; desc: string }> = [
+  {
+    id: VoiceTeamFilter.SOLO_MI_LADO,
+    label: 'Solo mi lado',
+    desc: 'Solo hablan las piezas de tu bando',
+  },
+  {
+    id: VoiceTeamFilter.BANDO_GANADOR,
+    label: 'Bando ganador',
+    desc: 'En partidas guardadas habla quien ganó',
+  },
+  {
+    id: VoiceTeamFilter.AMBOS_BANDOS,
+    label: 'Ambos bandos',
+    desc: 'Ideal para Motor vs Motor, Autoplay o empates',
+  },
+];
+
+const PIECE_PREVIEW_CODES = [1, 2, 3, 4, 5, 6] as const;
 
 export const ControlPanel: React.FC<ControlPanelProps> = ({
   activeTab,
@@ -134,6 +164,9 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   onRandomizeAppearance,
   audioSettings,
   onAudioSettingsChange,
+  voiceSettings,
+  onVoiceSettingsChange,
+  onPreviewPieceVoice,
   onPreviewBeat,
   history,
   viewIndex,
@@ -782,8 +815,8 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                   {autoplaySpeedSec.toFixed(1)} s / jugada
                 </span>
               </div>
-              <div className="grid grid-cols-5 gap-1">
-                {[0.8, 1.2, 1.7, 2.5, 3.5].map((sec) => (
+              <div className="grid grid-cols-6 gap-1">
+                {[0.8, 1.5, 2.5, 4.0, 6.0, 8.0].map((sec) => (
                   <button
                     key={sec}
                     type="button"
@@ -794,19 +827,69 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                         : 'bg-[#13110f] border-[#2c2620] text-[#b8ab96] hover:text-[#f2ece2]'
                     }`}
                   >
-                    {sec.toFixed(1)}s
+                    {sec.toFixed(sec % 1 === 0 ? 0 : 1)}s
                   </button>
                 ))}
               </div>
               <input
                 type="range"
                 min={0.4}
-                max={5.0}
+                max={8.0}
                 step={0.1}
                 value={autoplaySpeedSec}
                 onChange={(e) => onAutoplaySpeedChange(Number(e.target.value))}
                 className="w-full brass-slider"
               />
+
+              {/* Quick VoiceTeamFilter selector for Autoplay / PGN replay */}
+              <div className="pt-2 space-y-1.5 border-t border-[#26211c]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-[#b8ab96]">
+                    Voces en Autoplay
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onVoiceSettingsChange({ ...voiceSettings, enabled: !voiceSettings.enabled })
+                    }
+                    className={`flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                      voiceSettings.enabled
+                        ? 'bg-[#2a231c] border-[#c89b54] text-[#d9b06b]'
+                        : 'bg-[#13110f] border-[#2c2620] text-[#7c705f]'
+                    }`}
+                  >
+                    {voiceSettings.enabled ? (
+                      <>
+                        <Mic className="w-3 h-3" />
+                        Activas
+                      </>
+                    ) : (
+                      <>
+                        <MicOff className="w-3 h-3" />
+                        Silencio
+                      </>
+                    )}
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {VOICE_FILTER_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        onVoiceSettingsChange({ ...voiceSettings, filter: opt.id })
+                      }
+                      className={`py-1.5 px-1 rounded text-[10px] font-semibold border transition-colors whitespace-nowrap truncate cursor-pointer ${
+                        voiceSettings.filter === opt.id
+                          ? 'bg-[#c89b54] border-[#c89b54] text-[#13110f]'
+                          : 'bg-[#13110f] border-[#26211c] text-[#9b8e7b] hover:text-[#dfd5c5]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -1475,6 +1558,148 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
             >
               Probar pulso rítmico
             </button>
+
+            {/* Voces Épicas de Piezas */}
+            <div className="space-y-3 border-t border-[#26211c] pt-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  {voiceSettings.enabled ? (
+                    <Mic className="w-4 h-4 text-[#c89b54]" />
+                  ) : (
+                    <MicOff className="w-4 h-4 text-[#8d806c]" />
+                  )}
+                  <div>
+                    <p className="text-sm font-medium text-[#f2ece2]">Voces épicas de piezas</p>
+                    <p className="text-xs text-[#8d806c]">Frases cortas sin saturación</p>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={voiceSettings.enabled}
+                  onChange={(e) =>
+                    onVoiceSettingsChange({ ...voiceSettings, enabled: e.target.checked })
+                  }
+                  className="accent-[#c89b54] w-4 h-4 cursor-pointer"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-[#b8ab96]">Quién habla</p>
+                <div className="space-y-1.5">
+                  {VOICE_FILTER_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        onVoiceSettingsChange({ ...voiceSettings, filter: opt.id })
+                      }
+                      className={`w-full text-left px-3 py-2 rounded-lg border transition-colors cursor-pointer ${
+                        voiceSettings.filter === opt.id
+                          ? 'bg-[#2a231c] border-[#c89b54]'
+                          : 'bg-[#13110f] border-[#26211c] hover:border-[#3d352c]'
+                      }`}
+                    >
+                      <p className="text-xs font-semibold text-[#f2ece2]">{opt.label}</p>
+                      <p className="text-[11px] text-[#9b8e7b]">{opt.desc}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {voiceSettings.filter !== VoiceTeamFilter.AMBOS_BANDOS && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold text-[#b8ab96]">
+                    Bando preferido (Motor vs Motor / 2 jugadores / empates)
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { color: 'w', label: 'Blancas', code: 6 },
+                        { color: 'b', label: 'Negras', code: -6 },
+                      ] as Array<{ color: Color; label: string; code: number }>
+                    ).map((opt) => (
+                      <button
+                        key={opt.color}
+                        type="button"
+                        onClick={() =>
+                          onVoiceSettingsChange({ ...voiceSettings, preferredSide: opt.color })
+                        }
+                        className={`flex items-center justify-center gap-1.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                          voiceSettings.preferredSide === opt.color
+                            ? 'bg-[#2a231c] border-[#c89b54] text-[#f2ece2]'
+                            : 'bg-[#13110f] border-[#26211c] text-[#9b8e7b] hover:text-[#dfd5c5]'
+                        }`}
+                      >
+                        <div className="w-4 h-4">
+                          <ChessPiece code={opt.code} pieceSet={appearance.pieceSet} />
+                        </div>
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-[#b8ab96] font-medium">Volumen de voces</span>
+                  <span className="font-mono text-[#d9b06b] tabular-nums">
+                    {Math.round(voiceSettings.volume * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={voiceSettings.volume}
+                  onChange={(e) =>
+                    onVoiceSettingsChange({ ...voiceSettings, volume: Number(e.target.value) })
+                  }
+                  className="w-full brass-slider"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold text-[#b8ab96]">
+                  Probar voces (toque rápido)
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {PIECE_PREVIEW_CODES.map((code) => {
+                    const prof = PIECE_VOICE_PROFILES[code];
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => onPreviewPieceVoice(code, VoiceContext.CHECK_OR_MATE)}
+                        className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-[#13110f] hover:bg-[#26211c] border border-[#2c2620] text-left cursor-pointer"
+                        title={PIECE_VOICE_LINES[code][VoiceContext.CHECK_OR_MATE]}
+                      >
+                        <div className="w-5 h-5 shrink-0">
+                          <ChessPiece code={code} pieceSet={appearance.pieceSet} />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-semibold text-[#f2ece2] leading-tight">
+                            {prof.name}
+                          </p>
+                          <p className="text-[9.5px] font-mono text-[#8d806c] truncate">
+                            p:{prof.pitch.toFixed(2)} r:{prof.rate.toFixed(2)}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10px] text-[#8d806c] leading-snug">
+                  Usa TTS nativo con corte instantáneo. Opcional: si agregas clips en{' '}
+                  <span className="font-mono text-[#b8ab96]">res/raw/</span> (ej.{' '}
+                  <span className="font-mono text-[#b8ab96]">pawn_move.ogg</span>,{' '}
+                  <span className="font-mono text-[#b8ab96]">knight_capture.ogg</span>,{' '}
+                  <span className="font-mono text-[#b8ab96]">queen_check.ogg</span>), se usan con
+                  latencia cero.
+                </p>
+              </div>
+            </div>
           </div>
         )}
       </div>

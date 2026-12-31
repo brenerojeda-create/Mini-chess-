@@ -37,6 +37,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(FairyStockfishPlugin.class);
         registerPlugin(JumboEnginePlugin.class);
+        registerPlugin(PieceVoicePlugin.class);
         super.onCreate(savedInstanceState);
         applyImmersiveFullscreen();
     }

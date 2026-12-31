@@ -46,7 +46,8 @@ const KING_OFFSETS: Array<[number, number]> = [
   [1, -1], [1, 0], [1, 1],
 ];
 
-const PIECE_VALUES = [0, 100, 320, 340, 520, 960, 20000];
+const PIECE_VALUES = [0, 100, 320, 340, 520, 960, 1400];
+const DOUBLE_KING_BONUS = 250;
 const MATE_SCORE = 30000;
 
 export function jumboSqToCoord(sq: number): string {
@@ -243,8 +244,16 @@ function generatePseudoLegalJumboMoves(pos: Position, rules: RuleOptions): Move[
   const promoTypes = [5, 4, 3, 2];
 
   const isOwn = (p: number) => (turn === 'w' ? p > 0 : p < 0);
-  const isEnemyNonKing = (p: number) =>
-    turn === 'w' ? p < 0 && p !== -6 : p > 0 && p !== 6;
+  // True Dual-King rule: an enemy king CAN be captured as long as the enemy still has 2 kings!
+  // Only the last remaining king is immune to direct capture and must be checkmated.
+  const enemyKingCount = findJumboKings(board, enemy).length;
+  const canCaptureEnemyKing = enemyKingCount >= 2;
+  const isEnemyCapturable = (p: number) => {
+    if (turn === 'w') {
+      return p < 0 && (canCaptureEnemyKing || p !== -6);
+    }
+    return p > 0 && (canCaptureEnemyKing || p !== 6);
+  };
 
   for (let sq = 0; sq < JUMBO_SQUARES; sq++) {
     const piece = board[sq];
@@ -273,13 +282,13 @@ function generatePseudoLegalJumboMoves(pos: Position, rules: RuleOptions): Move[
             }
           }
         }
-        // Diagonal captures (cannot capture royal king!)
+        // Diagonal captures (can capture enemy king only while enemy has 2 kings)
         for (const dc of [-1, 1]) {
           const nc = c + dc;
           if (nc < 0 || nc >= JUMBO_SIZE) continue;
           const capSq = nr * JUMBO_SIZE + nc;
           const target = board[capSq];
-          if (isEnemyNonKing(target)) {
+          if (isEnemyCapturable(target)) {
             if (nr === promoRow) {
               for (const pt of promoTypes) {
                 moves.push({ from: sq, to: capSq, piece, captured: target, promotion: sign * pt });
@@ -302,7 +311,7 @@ function generatePseudoLegalJumboMoves(pos: Position, rules: RuleOptions): Move[
         if (nr < 0 || nr >= JUMBO_SIZE || nc < 0 || nc >= JUMBO_SIZE) continue;
         const to = nr * JUMBO_SIZE + nc;
         const target = board[to];
-        if (target === EMPTY || isEnemyNonKing(target)) {
+        if (target === EMPTY || isEnemyCapturable(target)) {
           moves.push({ from: sq, to, piece, captured: target });
         }
       }
@@ -318,7 +327,7 @@ function generatePseudoLegalJumboMoves(pos: Position, rules: RuleOptions): Move[
           if (target === EMPTY) {
             moves.push({ from: sq, to, piece, captured: EMPTY });
           } else {
-            if (isEnemyNonKing(target)) {
+            if (isEnemyCapturable(target)) {
               moves.push({ from: sq, to, piece, captured: target });
             }
             break;
@@ -334,7 +343,7 @@ function generatePseudoLegalJumboMoves(pos: Position, rules: RuleOptions): Move[
         if (nr < 0 || nr >= JUMBO_SIZE || nc < 0 || nc >= JUMBO_SIZE) continue;
         const to = nr * JUMBO_SIZE + nc;
         const target = board[to];
-        if (target === EMPTY || isEnemyNonKing(target)) {
+        if (target === EMPTY || isEnemyCapturable(target)) {
           moves.push({ from: sq, to, piece, captured: target });
         }
       }
@@ -469,11 +478,18 @@ export function generateJumboLegalMoves(pos: Position, rules: RuleOptions = DEFA
   const legal: Move[] = [];
   const board = pos.board;
   const turn = pos.turn;
+  const ownKingCount = findJumboKings(board, turn).length;
+
+  // True Dual-King rule:
+  // - With 2 kings alive, losing 1 king is allowed (game continues with the last king!).
+  // - With 1 king alive, classic strict check legality applies to that final king.
+  if (ownKingCount >= 2) {
+    return pseudo;
+  }
 
   for (let i = 0; i < pseudo.length; i++) {
     const m = pseudo[i];
     const meta = applyJumboMutate(board, m);
-    // BOTH kings must be safe after every move!
     if (!isJumboInCheck(board, turn)) {
       legal.push(m);
     }
@@ -542,10 +558,12 @@ export function jumboMoveToSan(
   rules: RuleOptions = DEFAULT_RULES,
 ): { san: string; isCheck: boolean; isCheckmate: boolean } {
   const next = makeJumboMove(pos, move, rules);
+  const nextKings = findJumboKings(next.board, next.turn);
   const nextLegal = generateJumboLegalMoves(next, rules);
   const checkedKings = getCheckedJumboKings(next.board, next.turn);
   const isCheck = checkedKings.length > 0;
-  const isMate = isCheck && nextLegal.length === 0;
+  // Checkmate ONLY occurs when the last remaining king is checkmated (or both kings are gone)
+  const isMate = nextKings.length === 0 || (nextKings.length === 1 && isCheck && nextLegal.length === 0);
   const suffix = isMate ? '#' : checkedKings.length >= 2 ? '++' : isCheck ? '+' : '';
 
   if (move.isCastle) {
@@ -617,11 +635,11 @@ export function getJumboMaterialSummary(board: Int8Array): {
   blackCaptured: number[];
   balance: number;
 } {
-  // Initial per side: 16P, 4N, 4B, 4R, 2Q
-  const initial: Record<number, number> = { 1: 16, 2: 4, 3: 4, 4: 4, 5: 2 };
-  const wCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-  const bCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-  const vals: Record<number, number> = { 1: 1, 2: 3, 3: 3, 4: 5, 5: 9 };
+  // Initial per side: 16P, 4N, 4B, 4R, 2Q, 2K (captured first king appears in tray without skewing balance)
+  const initial: Record<number, number> = { 1: 16, 2: 4, 3: 4, 4: 4, 5: 2, 6: 2 };
+  const wCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+  const bCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+  const vals: Record<number, number> = { 1: 1, 2: 3, 3: 3, 4: 5, 5: 9, 6: 0 };
   let wScore = 0;
   let bScore = 0;
 
@@ -629,7 +647,6 @@ export function getJumboMaterialSummary(board: Int8Array): {
     const p = board[i];
     if (p === EMPTY) continue;
     const t = Math.abs(p);
-    if (t === 6) continue;
     if (p > 0) {
       wCounts[t] = (wCounts[t] || 0) + 1;
       wScore += vals[t] || 0;
@@ -639,7 +656,7 @@ export function getJumboMaterialSummary(board: Int8Array): {
     }
   }
 
-  const order = [5, 4, 3, 2, 1];
+  const order = [6, 5, 4, 3, 2, 1];
   const whiteCaptured: number[] = [];
   const blackCaptured: number[] = [];
   for (const t of order) {
@@ -723,7 +740,7 @@ export function evaluateJumboPosition(
     const edgePen = c === 0 || c === 15 ? -10 : 0;
 
     let mgV = PIECE_VALUES[t];
-    let egV = t === 1 ? 115 : t === 2 ? 305 : t === 3 ? 345 : t === 4 ? 560 : t === 5 ? 1010 : PIECE_VALUES[t];
+    let egV = t === 1 ? 115 : t === 2 ? 305 : t === 3 ? 345 : t === 4 ? 560 : t === 5 ? 1010 : t === 6 ? 1600 : PIECE_VALUES[t];
 
     if (t === 1) {
       mgV += adv * 7 + center * 1.6 + (adv >= 10 ? (adv - 9) * 18 : 0);
@@ -809,6 +826,13 @@ export function evaluateJumboPosition(
   };
   mg += scoreShield(wKings, 1);
   mg -= scoreShield(bKings, -1);
+
+  if (wKings.length === 0) return pos.turn === 'w' ? -MATE_SCORE + 50 : MATE_SCORE - 50;
+  if (bKings.length === 0) return pos.turn === 'b' ? -MATE_SCORE + 50 : MATE_SCORE - 50;
+
+  // Reward keeping BOTH kings alive (extra safety buffer against losing the first king)
+  if (wKings.length >= 2) { mg += DOUBLE_KING_BONUS; eg += DOUBLE_KING_BONUS; }
+  if (bKings.length >= 2) { mg -= DOUBLE_KING_BONUS; eg -= DOUBLE_KING_BONUS; }
 
   const maxPhase = 48;
   const mgW = Math.min(phase, maxPhase);
@@ -913,8 +937,12 @@ export function searchJumboBestMove(
       }
     }
 
+    const ownKingCount = findJumboKings(pos.board, pos.turn).length;
+    if (ownKingCount === 0) return -MATE_SCORE + ply;
+
     const inChk = isJumboInCheck(pos.board, pos.turn);
-    if (inChk && ply < 12) depth++;
+    const fatalChk = inChk && ownKingCount === 1;
+    if (fatalChk && ply < 12) depth++;
 
     if (depth <= 0) {
       return quiesce(pos, alpha, beta, 3);
@@ -952,7 +980,7 @@ export function searchJumboBestMove(
 
     const legal = generateJumboLegalMoves(pos, rules);
     if (legal.length === 0) {
-      return inChk ? -MATE_SCORE + ply : 0;
+      return fatalChk ? -MATE_SCORE + ply : 0;
     }
 
     const ttBest = ttHit?.bestUci || '';

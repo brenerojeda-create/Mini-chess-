@@ -1,11 +1,13 @@
-// JumboEngine 1.1 — Native C++17 UCI engine for Jumbo 16x16 Dual-Royal-King Chess
+// JumboEngine 1.2 — Native C++17 UCI engine for Jumbo 16x16 True Dual-King Chess
 // Architecture: Incremental make/unmake, 64-bit lockless Zobrist TT (16..512 MB),
 // Lazy SMP (1..4 threads), PVS, Aspiration Windows, Null-Move Pruning, LMR,
 // Check Extensions, Killer & History heuristics, Quiescence, Dual-King Safety Eval.
 //
 // Starting setup (edge-to-edge files a..p, 4R 4N 4B 2Q 2K + 16P per side):
 //   rnbqkbnrrnbkqbnr/pppppppppppppppp/16/.../16/PPPPPPPPPPPPPPPP/RNBQKBNRRNBKQBNR w KQkq - 0 1
-// Both kings are royal: neither may be captured or left in check.
+// True Dual-King rule: BOTH kings must be defeated to win.
+//   - While a side has 2 kings, losing/checking 1 king does NOT end the game and capturing the 1st enemy king is legal.
+//   - Once a side is down to 1 king, classic check legality applies and checkmating that final king wins the game.
 // Castling:
 //   Left wing:  King e (4) <-> Rook a (0) -> King c (2), Rook d (3)
 //   Right wing: King l (11) <-> Rook p (15) -> King n (13), Rook m (12)
@@ -43,8 +45,9 @@ constexpr uint8_t CASTLE_BR = 8;
 constexpr int INF = 32000;
 constexpr int MATE_SCORE = 30000;
 
-constexpr int PIECE_VAL[7] = {0, 100, 325, 355, 540, 990, 20000};
-constexpr int PIECE_EG_VAL[7] = {0, 115, 305, 345, 560, 1010, 20000};
+constexpr int PIECE_VAL[7] = {0, 100, 325, 355, 540, 990, 1400};
+constexpr int PIECE_EG_VAL[7] = {0, 115, 305, 345, 560, 1010, 1600};
+constexpr int DOUBLE_KING_BONUS = 250;
 
 constexpr int FLAG_EXACT = 0;
 constexpr int FLAG_LOWER = 1;
@@ -412,6 +415,10 @@ struct Position {
         return false;
     }
 
+    int kingCount(int side) const {
+        return (kings[side][0] >= 0 ? 1 : 0) + (kings[side][1] >= 0 ? 1 : 0);
+    }
+
     bool inCheck(int side) const {
         int opp = side ^ 1;
         for (int i = 0; i < 2; ++i) {
@@ -457,6 +464,12 @@ struct Position {
         board[to] = placed;
         hash ^= zPiece[pieceIndex(placed)][to];
 
+        if (std::abs(u.captured) == 6) {
+            for (int i = 0; i < 2; ++i) {
+                if (kings[opp][i] == to) kings[opp][i] = -1;
+            }
+        }
+
         if (std::abs(p) == 6) {
             for (int i = 0; i < 2; ++i) {
                 if (kings[side][i] == from) kings[side][i] = to;
@@ -499,8 +512,10 @@ struct Position {
         turn = opp;
         hash ^= zSide;
 
-        // Verify BOTH royal kings of the side that just moved remain safe
-        if (inCheck(side)) {
+        // True Dual-King rule:
+        // - If side still has 2 kings, leaving 1 king attacked is legal (only losing the 1st king).
+        // - If side has only 1 king left, strict classic check legality applies.
+        if (kingCount(side) == 1 && inCheck(side)) {
             unmakeMove(m, u);
             return false;
         }
@@ -553,6 +568,7 @@ struct Position {
         int side = turn;
         int opp = side ^ 1;
         int sign = side == 0 ? 1 : -1;
+        bool canCapEnemyKing = (kingCount(opp) >= 2);
         int pDir = side == 0 ? -1 : 1;
         int pStart = side == 0 ? 14 : 1;
         int pPromo = side == 0 ? 0 : 15;
@@ -592,7 +608,7 @@ struct Position {
                         if (nc < 0 || nc >= BOARD_DIM) continue;
                         int capSq = nr * BOARD_DIM + nc;
                         int8_t tgt = board[capSq];
-                        if (tgt * sign < 0 && std::abs(tgt) != 6) {
+                        if (tgt * sign < 0 && (canCapEnemyKing || std::abs(tgt) != 6)) {
                             if (nr == pPromo) {
                                 list[n++] = Move(sq, capSq, 5);
                                 if (!capturesOnly) {
@@ -614,7 +630,7 @@ struct Position {
                     if (nr < 0 || nr >= BOARD_DIM || nc < 0 || nc >= BOARD_DIM) continue;
                     int dst = nr * BOARD_DIM + nc;
                     int8_t tgt = board[dst];
-                    if (tgt * sign > 0 || std::abs(tgt) == 6) continue;
+                    if (tgt * sign > 0 || (!canCapEnemyKing && std::abs(tgt) == 6)) continue;
                     if (capturesOnly && tgt == EMPTY) continue;
                     list[n++] = Move(sq, dst);
                 }
@@ -628,7 +644,7 @@ struct Position {
                             if (tgt == EMPTY) {
                                 if (!capturesOnly) list[n++] = Move(sq, dst);
                             } else {
-                                if (tgt * sign < 0 && std::abs(tgt) != 6) list[n++] = Move(sq, dst);
+                                if (tgt * sign < 0 && (canCapEnemyKing || std::abs(tgt) != 6)) list[n++] = Move(sq, dst);
                                 break;
                             }
                             nr += dr[d]; nc += dc[d];
@@ -643,7 +659,7 @@ struct Position {
                     if (nr < 0 || nr >= BOARD_DIM || nc < 0 || nc >= BOARD_DIM) continue;
                     int dst = nr * BOARD_DIM + nc;
                     int8_t tgt = board[dst];
-                    if (tgt * sign > 0 || std::abs(tgt) == 6) continue;
+                    if (tgt * sign > 0 || (!canCapEnemyKing && std::abs(tgt) == 6)) continue;
                     if (capturesOnly && tgt == EMPTY) continue;
                     list[n++] = Move(sq, dst);
                 }
@@ -680,6 +696,11 @@ struct Position {
     }
 
     int evaluate() const {
+        int wk = kingCount(0);
+        int bk = kingCount(1);
+        if (wk == 0) return (turn == 0) ? -MATE_SCORE + 50 : MATE_SCORE - 50;
+        if (bk == 0) return (turn == 1) ? -MATE_SCORE + 50 : MATE_SCORE - 50;
+
         int mg = 0, eg = 0, phase = 0;
         int wBish = 0, bBish = 0;
         int wPawnsFile[BOARD_DIM] = {0};
@@ -752,6 +773,10 @@ struct Position {
                 }
             }
         }
+
+        // Reward keeping BOTH royal kings alive (strong safety buffer against losing the first king)
+        if (wk >= 2) { mg += DOUBLE_KING_BONUS; eg += DOUBLE_KING_BONUS; }
+        if (bk >= 2) { mg -= DOUBLE_KING_BONUS; eg -= DOUBLE_KING_BONUS; }
 
         int maxPhase = 48;
         int mgW = std::min(phase, maxPhase);
@@ -836,8 +861,12 @@ struct SearchWorker {
         if (ply >= MAX_PLY - 1) return pos.evaluate();
         if (ply > 0 && (pos.halfMove >= 100 || (pos.fullMove >= 50 && pos.isRepetition()))) return 0;
 
+        int ownKings = pos.kingCount(pos.turn);
+        if (ownKings == 0) return -MATE_SCORE + ply;
+
         bool inChk = pos.inCheck(pos.turn);
-        if (inChk) depth++;
+        bool fatalChk = inChk && (ownKings == 1);
+        if (fatalChk) depth++;
 
         if (depth <= 0) return quiesce(pos, alpha, beta, 4);
 
@@ -941,7 +970,7 @@ struct SearchWorker {
         }
 
         if (legalCount == 0) {
-            return inChk ? -MATE_SCORE + ply : 0;
+            return fatalChk ? -MATE_SCORE + ply : 0;
         }
 
         int storeScore = bestScore;
@@ -1143,7 +1172,7 @@ int main() {
         iss >> cmd;
 
         if (cmd == "uci") {
-            std::cout << "id name JumboEngine 1.1 (16x16 Dual-King)\n";
+            std::cout << "id name JumboEngine 1.2 (16x16 True Dual-King)\n";
             std::cout << "id author Gardner Studio\n";
             std::cout << "option name Hash type spin default 256 min 16 max 512\n";
             std::cout << "option name Threads type spin default 2 min 1 max 4\n";

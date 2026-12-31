@@ -5,6 +5,8 @@ import {
   Flag,
   Handshake,
   Maximize2,
+  Mic,
+  MicOff,
   Minimize2,
   Pause,
   Play,
@@ -17,6 +19,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { pieceVoice, shouldPlayVoice, VoiceSubtitleEvent } from './audio/pieceVoices';
 import { rhythmAudio } from './audio/rhythmAudio';
 import { evaluatePosition, searchBestMove, SearchOutput } from './chess/ai';
 import {
@@ -73,6 +76,7 @@ import {
   DEFAULT_APPEARANCE,
   DEFAULT_FAIRY_UCI_CONFIG,
   DEFAULT_RULES,
+  DEFAULT_VOICE_SETTINGS,
   ENGINE_LEVELS,
   EngineBackend,
   EngineLevelId,
@@ -91,6 +95,7 @@ import {
   SearchTelemetry,
   TIME_PRESETS,
   TimeControlConfig,
+  VoiceSettings,
 } from './chess/types';
 import { ChessBoard } from './components/ChessBoard';
 import { ControlPanel, PanelTab } from './components/ControlPanel';
@@ -149,6 +154,7 @@ interface SavedPrefs {
   customInc: number;
   rules: RuleOptions;
   audioSettings: AudioSettings;
+  voiceSettings: VoiceSettings;
 }
 
 const DEFAULT_PREFS: SavedPrefs = {
@@ -174,6 +180,7 @@ const DEFAULT_PREFS: SavedPrefs = {
     bpm: 74,
     volume: 0.5,
   },
+  voiceSettings: DEFAULT_VOICE_SETTINGS,
 };
 
 const DEFAULT_SCORE: ScoreboardStats = {
@@ -204,6 +211,7 @@ function loadPrefs(): SavedPrefs {
       fairyUci: mergedFairy,
       appearance: { ...DEFAULT_APPEARANCE, ...(parsed.appearance || {}) },
       audioSettings: { ...DEFAULT_PREFS.audioSettings, ...(parsed.audioSettings || {}) },
+      voiceSettings: { ...DEFAULT_VOICE_SETTINGS, ...(parsed.voiceSettings || {}) },
       timeControl: parsed.timeControl || DEFAULT_PREFS.timeControl,
     };
   } catch {
@@ -260,6 +268,8 @@ export default function App() {
   const [customInc, setCustomInc] = useState<number>(initialPrefs.customInc);
   const [rules, setRules] = useState<RuleOptions>(initialPrefs.rules);
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(initialPrefs.audioSettings);
+  const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(initialPrefs.voiceSettings);
+  const [voiceSubtitle, setVoiceSubtitle] = useState<VoiceSubtitleEvent | null>(null);
   const [scoreboard, setScoreboard] = useState<ScoreboardStats>(() => loadScore());
 
   // Game state
@@ -307,6 +317,8 @@ export default function App() {
   const scoredGameRef = useRef<boolean>(false);
   const gameIdRef = useRef<number>(1);
   const activeSearchGameIdRef = useRef<number>(0);
+  const isReplayRef = useRef<boolean>(false);
+  const subtitleTimerRef = useRef<number | null>(null);
 
   // Keep fresh refs for worker callback
   const stateRef = useRef({
@@ -330,6 +342,8 @@ export default function App() {
     whiteTimeMs,
     blackTimeMs,
     engineDelayMs,
+    voiceSettings,
+    winner,
   });
 
   stateRef.current = {
@@ -353,6 +367,8 @@ export default function App() {
     whiteTimeMs,
     blackTimeMs,
     engineDelayMs,
+    voiceSettings,
+    winner,
   };
 
   // Pick a random different board theme & piece set combo
@@ -442,7 +458,33 @@ export default function App() {
     };
   }, []);
 
-  // Play tactile SFX on each Autoplay step
+  // Sync piece voice mute state & subtitle listener
+  useEffect(() => {
+    pieceVoice.setMuted(!voiceSettings.enabled);
+    if (!voiceSettings.enabled) {
+      setVoiceSubtitle(null);
+    }
+  }, [voiceSettings.enabled]);
+
+  useEffect(() => {
+    pieceVoice.setSubtitleListener((evt) => {
+      setVoiceSubtitle(evt);
+      if (subtitleTimerRef.current !== null) {
+        window.clearTimeout(subtitleTimerRef.current);
+      }
+      subtitleTimerRef.current = window.setTimeout(() => {
+        setVoiceSubtitle(null);
+      }, 2200);
+    });
+    return () => {
+      pieceVoice.setSubtitleListener(null);
+      if (subtitleTimerRef.current !== null) {
+        window.clearTimeout(subtitleTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Play tactile SFX & epic piece voice on each Autoplay step
   useEffect(() => {
     if (!isAutoplaying || viewIndex < 0 || viewIndex >= history.length) return;
     const entry = history[viewIndex];
@@ -451,6 +493,29 @@ export default function App() {
     else if (entry.move.isCastle) rhythmAudio.play('castle');
     else if (entry.move.captured !== 0) rhythmAudio.play('capture');
     else rhythmAudio.play('move');
+
+    const cur = stateRef.current;
+    const moveColor: Color = entry.pieceCode > 0 ? 'w' : 'b';
+    if (
+      shouldPlayVoice({
+        enabled: cur.voiceSettings.enabled,
+        filter: cur.voiceSettings.filter,
+        moveColor,
+        mode: cur.mode,
+        humanColor: cur.humanColor,
+        preferredSide: cur.voiceSettings.preferredSide,
+        isReplay: isReplayRef.current || cur.status !== 'playing',
+        winningSide: cur.winner,
+      })
+    ) {
+      pieceVoice.speakMove({
+        pieceCode: entry.pieceCode,
+        isCheck: entry.isCheck,
+        isCheckmate: entry.isCheckmate,
+        captured: entry.move.captured,
+        volume: cur.voiceSettings.volume,
+      });
+    }
   }, [isAutoplaying, viewIndex, history]);
 
   // Autoplay saved/reviewed game moves at configurable interval (default 1.7s)
@@ -491,6 +556,7 @@ export default function App() {
         customInc,
         rules,
         audioSettings,
+        voiceSettings,
       };
       localStorage.setItem(STORAGE_KEY_PREFS, JSON.stringify(toSave));
     } catch {
@@ -514,6 +580,7 @@ export default function App() {
     customInc,
     rules,
     audioSettings,
+    voiceSettings,
   ]);
 
   // Persist scoreboard
@@ -609,9 +676,11 @@ export default function App() {
   useEffect(() => {
     return () => {
       rhythmAudio.stopLoop();
+      pieceVoice.stop();
       workerRef.current?.terminate();
       jumboWorkerRef.current?.terminate();
       if (engineTimerRef.current !== null) window.clearTimeout(engineTimerRef.current);
+      if (subtitleTimerRef.current !== null) window.clearTimeout(subtitleTimerRef.current);
     };
   }, []);
 
@@ -694,15 +763,48 @@ export default function App() {
       const nextLegal = isJumbo
         ? generateJumboLegalMoves(nextPos, cur.rules)
         : generateLegalMoves(nextPos, cur.rules);
+      // Play sound effect & epic piece voice
+      const speakCurrentMove = (winningSideOverride: Color | null) => {
+        const moveColor: Color = exactMove.piece > 0 ? 'w' : 'b';
+        if (
+          shouldPlayVoice({
+            enabled: cur.voiceSettings.enabled,
+            filter: cur.voiceSettings.filter,
+            moveColor,
+            mode: cur.mode,
+            humanColor: cur.humanColor,
+            preferredSide: cur.voiceSettings.preferredSide,
+            isReplay: false,
+            winningSide: winningSideOverride,
+          })
+        ) {
+          pieceVoice.speakMove({
+            pieceCode: exactMove.piece,
+            isCheck,
+            isCheckmate,
+            captured: exactMove.captured,
+            volume: cur.voiceSettings.volume,
+          });
+        }
+      };
+
       if (isCheckmate) {
         const winColor = cur.position.turn;
         const winLabel = winColor === 'w' ? 'Blancas' : 'Negras';
         rhythmAudio.play('check');
-        finalizeGame('checkmate', winColor, `Jaque mate · Ganan ${winLabel}`);
+        speakCurrentMove(winColor);
+        finalizeGame(
+          'checkmate',
+          winColor,
+          isJumbo
+            ? `¡2 reyes derrotados! · Ganan ${winLabel}`
+            : `Jaque mate · Ganan ${winLabel}`,
+        );
         return;
       }
 
       if (nextLegal.length === 0) {
+        speakCurrentMove(null);
         finalizeGame('stalemate', null, 'Tablas por ahogado');
         return;
       }
@@ -712,21 +814,26 @@ export default function App() {
           ? isJumboInsufficientMaterial(nextPos.board)
           : isInsufficientMaterial(nextPos.board)
       ) {
+        speakCurrentMove(null);
         finalizeGame('draw_insufficient', null, 'Tablas por material insuficiente');
         return;
       }
 
       if ((newRepCounts[keyAfter] || 0) >= 3 && (!isJumbo || nextPos.fullMoveNumber >= 50)) {
+        speakCurrentMove(null);
         finalizeGame('draw_repetition', null, 'Tablas por triple repetición');
         return;
       }
 
       if (nextPos.halfMoveClock >= 100) {
+        speakCurrentMove(null);
         finalizeGame('draw_fifty', null, 'Tablas por la regla de las 50 jugadas');
         return;
       }
 
-      // Play sound effect
+      if (isJumbo && Math.abs(exactMove.captured) === 6) {
+        setDrawNotice('¡1 rey capturado! Aún queda 1 rey en pie — la partida continúa.');
+      }
       if (isCheck) {
         rhythmAudio.play('check');
       } else if (exactMove.promotion) {
@@ -738,6 +845,7 @@ export default function App() {
       } else {
         rhythmAudio.play('move');
       }
+      speakCurrentMove(null);
     },
     [finalizeGame],
   );
@@ -1072,6 +1180,9 @@ export default function App() {
       timeControl?: TimeControlConfig;
     }) => {
       rhythmAudio.unlock();
+      pieceVoice.stop();
+      isReplayRef.current = false;
+      setVoiceSubtitle(null);
       gameIdRef.current++;
       searchReqIdRef.current++;
       scoredGameRef.current = false;
@@ -1252,6 +1363,8 @@ export default function App() {
     }
 
     searchReqIdRef.current++;
+    pieceVoice.stop();
+    setVoiceSubtitle(null);
     stopFairyStockfish();
     stopJumboEngine();
     setHistory(nextHistory);
@@ -1528,6 +1641,9 @@ export default function App() {
         });
         curPos = nextPos;
       }
+      isReplayRef.current = true;
+      pieceVoice.stop();
+      setVoiceSubtitle(null);
       setVariant(game.variant);
       setRules(game.rules);
       setPosition(curPos);
@@ -1604,6 +1720,27 @@ export default function App() {
             </nav>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const nextEnabled = !voiceSettings.enabled;
+                  if (!nextEnabled) pieceVoice.stop();
+                  setVoiceSettings((v) => ({ ...v, enabled: nextEnabled }));
+                }}
+                className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                  voiceSettings.enabled
+                    ? 'bg-[#2a231c] border-[#c89b54]/70 text-[#d9b06b]'
+                    : 'bg-[#1b1815] border-[#2c2620] text-[#7c705f] hover:text-[#dfd5c5]'
+                }`}
+                title={voiceSettings.enabled ? 'Silenciar voces épicas' : 'Activar voces épicas'}
+                aria-label={voiceSettings.enabled ? 'Silenciar voces épicas' : 'Activar voces épicas'}
+              >
+                {voiceSettings.enabled ? (
+                  <Mic className="w-3.5 h-3.5" />
+                ) : (
+                  <MicOff className="w-3.5 h-3.5" />
+                )}
+              </button>
               <button
                 type="button"
                 onClick={toggleFullscreen}
@@ -1688,6 +1825,26 @@ export default function App() {
 
                 {isFullscreen ? (
                   <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextEnabled = !voiceSettings.enabled;
+                        if (!nextEnabled) pieceVoice.stop();
+                        setVoiceSettings((v) => ({ ...v, enabled: nextEnabled }));
+                      }}
+                      className={`p-1.5 rounded-lg border cursor-pointer ${
+                        voiceSettings.enabled
+                          ? 'bg-[#2a231c] border-[#c89b54]/70 text-[#d9b06b]'
+                          : 'bg-[#1b1815] border-[#3d352c] text-[#7c705f]'
+                      }`}
+                      title={voiceSettings.enabled ? 'Silenciar voces épicas' : 'Activar voces épicas'}
+                    >
+                      {voiceSettings.enabled ? (
+                        <Mic className="w-3.5 h-3.5" />
+                      ) : (
+                        <MicOff className="w-3.5 h-3.5" />
+                      )}
+                    </button>
                     <button
                       type="button"
                       onClick={() => setDrawerOpen((o) => !o)}
@@ -1793,26 +1950,41 @@ export default function App() {
               )}
 
               {/* Maximized Chessboard with Last-Move & Suggested-Move Arrows */}
-              <ChessBoard
-                variant={variant}
-                position={displayedPosition}
-                flipped={flipped}
-                interactive={isHumanTurn}
-                legalMoves={liveLegalMoves}
-                selectedSquare={selectedSquare}
-                lastMove={displayedLastMove}
-                suggestedMove={suggestedMoveArrow}
-                evalCp={evalCp}
-                isMate={isMateEval}
-                mateIn={mateInEval}
-                pendingPromotion={pendingPromotion}
-                onSelectSquare={handleSelectSquare}
-                onTryMove={handleTryMove}
-                onChoosePromotion={(m) => commitMove(m)}
-                onCancelPromotion={() => setPendingPromotion(null)}
-                boardTheme={appearance.boardTheme}
-                pieceSet={appearance.pieceSet}
-              />
+              <div className="relative">
+                <ChessBoard
+                  variant={variant}
+                  position={displayedPosition}
+                  flipped={flipped}
+                  interactive={isHumanTurn}
+                  legalMoves={liveLegalMoves}
+                  selectedSquare={selectedSquare}
+                  lastMove={displayedLastMove}
+                  suggestedMove={suggestedMoveArrow}
+                  evalCp={evalCp}
+                  isMate={isMateEval}
+                  mateIn={mateInEval}
+                  pendingPromotion={pendingPromotion}
+                  onSelectSquare={handleSelectSquare}
+                  onTryMove={handleTryMove}
+                  onChoosePromotion={(m) => commitMove(m)}
+                  onCancelPromotion={() => setPendingPromotion(null)}
+                  boardTheme={appearance.boardTheme}
+                  pieceSet={appearance.pieceSet}
+                />
+                {voiceSubtitle && (
+                  <div
+                    className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[92%] px-3 py-1.5 rounded-lg bg-[#120f0c]/88 border border-[#c89b54]/55 shadow-lg backdrop-blur-[2px] flex items-center gap-2"
+                    aria-live="polite"
+                  >
+                    <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[#d9b06b] shrink-0">
+                      {voiceSubtitle.pieceName}:
+                    </span>
+                    <span className="text-xs sm:text-sm font-medium italic text-[#f8f3ea] truncate">
+                      “{voiceSubtitle.text}”
+                    </span>
+                  </div>
+                )}
+              </div>
 
               {/* Bottom Player Strip */}
               {renderPlayerBar(bottomColor)}
@@ -2129,6 +2301,14 @@ export default function App() {
                 onAudioSettingsChange={(next) => {
                   rhythmAudio.unlock();
                   setAudioSettings(next);
+                }}
+                voiceSettings={voiceSettings}
+                onVoiceSettingsChange={(next) => {
+                  if (!next.enabled) pieceVoice.stop();
+                  setVoiceSettings(next);
+                }}
+                onPreviewPieceVoice={(absPieceCode, ctx) => {
+                  pieceVoice.previewPiece(absPieceCode, ctx, voiceSettings.volume);
                 }}
                 onPreviewBeat={() => {
                   rhythmAudio.unlock();

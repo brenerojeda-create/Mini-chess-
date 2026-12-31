@@ -240,19 +240,21 @@ export const RulesView: React.FC<RulesViewProps> = ({
 
           <div className="lg:col-span-6 divide-y divide-[#2c2620]">
             <div className="pb-4 space-y-1.5">
-              <h3 className="text-base font-semibold text-[#f2ece2]">01. Dos reyes reales</h3>
+              <h3 className="text-base font-semibold text-[#f2ece2]">01. Dos reyes: perder uno no termina la partida</h3>
               <p className="text-sm text-[#b8ab96] leading-relaxed">
-                Ninguno de los dos reyes puede ser capturado ni quedar en jaque al terminar tu jugada.
-                Si cualquiera de tus dos reyes está atacado, debes defenderlo (moverlo, bloquear o
-                capturar al atacante) sin dejar expuesto al otro rey.
+                Mientras un bando conserve sus <span className="text-[#f2ece2] font-medium">2 reyes</span>,
+                hacerle jaque mate a uno solo <span className="text-[#f2ece2] font-medium">no gana la partida</span>:
+                el rival puede seguir moviendo su otro rey y sus piezas, e incluso el primer rey puede
+                ser capturado.
               </p>
             </div>
             <div className="py-4 space-y-1.5">
-              <h3 className="text-base font-semibold text-[#f2ece2]">02. Jaque mate sin capturar reyes</h3>
+              <h3 className="text-base font-semibold text-[#f2ece2]">02. Jaque mate al último rey</h3>
               <p className="text-sm text-[#b8ab96] leading-relaxed">
-                Hay jaque mate cuando al menos uno de tus dos reyes está en jaque y no existe ninguna
-                jugada legal que deje a ambos reyes a salvo. Si ambos reyes están en jaque a la vez,
-                la notación marca doble jaque (<span className="font-mono text-[#f2ece2]">++</span>).
+                Cuando un bando queda con <span className="text-[#f2ece2] font-medium">1 solo rey</span>,
+                rigen las reglas clásicas estrictas: no puede dejar ese último rey en jaque, y la
+                partida termina cuando ese último rey recibe jaque mate. Si ambos reyes están en
+                jaque a la vez, la notación marca doble jaque (<span className="font-mono text-[#f2ece2]">++</span>).
               </p>
             </div>
             <div className="py-4 space-y-1.5">

@@ -370,6 +370,32 @@ export interface AudioSettings {
   volume: number; // 0..1
 }
 
+export enum VoiceTeamFilter {
+  SOLO_MI_LADO = 'SOLO_MI_LADO',
+  BANDO_GANADOR = 'BANDO_GANADOR',
+  AMBOS_BANDOS = 'AMBOS_BANDOS',
+}
+
+export enum VoiceContext {
+  MOVE = 'MOVE',
+  CAPTURE = 'CAPTURE',
+  CHECK_OR_MATE = 'CHECK_OR_MATE',
+}
+
+export interface VoiceSettings {
+  enabled: boolean;
+  filter: VoiceTeamFilter;
+  preferredSide: Color; // Side used for SOLO_MI_LADO in EvE/HvH/Autoplay and fallback for BANDO_GANADOR
+  volume: number; // 0..1
+}
+
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
+  enabled: true,
+  filter: VoiceTeamFilter.SOLO_MI_LADO,
+  preferredSide: 'w',
+  volume: 0.9,
+};
+
 export interface SearchTelemetry {
   depth: number;
   nodes: number;

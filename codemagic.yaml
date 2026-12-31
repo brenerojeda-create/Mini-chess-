@@ -127,6 +127,7 @@ workflows:
           mkdir -p android/app/src/main/java/com/gardner5x5/chess
           cp android-native/FairyStockfishPlugin.java android/app/src/main/java/com/gardner5x5/chess/FairyStockfishPlugin.java
           cp android-native/JumboEnginePlugin.java android/app/src/main/java/com/gardner5x5/chess/JumboEnginePlugin.java
+          cp android-native/PieceVoicePlugin.java android/app/src/main/java/com/gardner5x5/chess/PieceVoicePlugin.java
           cp android-native/MainActivity.java android/app/src/main/java/com/gardner5x5/chess/MainActivity.java
 
           # Configure AndroidManifest.xml and build.gradle for native engine execution on Android 10-15
